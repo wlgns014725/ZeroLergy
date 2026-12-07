@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141A17">
+<title>ZeroLergy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 1. 스캐너 홈 -->
+  <section id="screen-home" class="screen home active" aria-label="스캐너">
+    <video id="camera" class="camera" autoplay playsinline muted></video>
+    <header class="home-top">
+      <button class="icon-btn glass" id="btn-open-search" aria-label="상품 검색">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+      </button>
+      <div class="brand"><span class="brand-mark">ZL</span><span class="brand-name">ZeroLergy</span></div>
+      <button class="login-btn" id="btn-login">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+        로그인
+      </button>
+    </header>
+
+    <div class="home-mid">
+      <div class="segmented" role="group" aria-label="스캔 방식">
+        <button id="mode-photo" class="seg on" aria-pressed="true">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          제품컷
+        </button>
+        <button id="mode-barcode" class="seg" aria-pressed="false">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="4" y2="18"/><line x1="8" y1="6" x2="8" y2="18"/><line x1="11" y1="6" x2="11" y2="18"/><line x1="15" y1="6" x2="15" y2="18"/><line x1="20" y1="6" x2="20" y2="18"/></svg>
+          바코드
+        </button>
+      </div>
+      <div class="finder-wrap">
+        <div id="finder" class="finder photo">
+          <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+          <i class="scanline"></i>
+        </div>
+      </div>
+      <p id="hint" class="hint">제품 앞면이나 원재료 표시면을 틀 안에 맞춰 찍어주세요</p>
+      <form id="barcode-form" class="barcode-form" hidden>
+        <label for="barcode-input" class="sr-only">바코드 번호</label>
+        <input id="barcode-input" inputmode="numeric" placeholder="바코드 번호 직접 입력" autocomplete="off">
+        <button type="submit">조회</button>
+      </form>
+    </div>
+
+    <div class="sheet">
+      <div class="my-allergy">
+        <div class="chips" id="my-chips"></div>
+        <button class="link-btn" id="btn-edit-allergy">편집</button>
+      </div>
+      <div class="controls">
+        <label class="ctrl-btn" aria-label="앨범에서 사진 선택">
+          <input type="file" id="album-input" accept="image/*" hidden>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+        </label>
+        <button class="shutter" id="btn-shutter" aria-label="제품 촬영"><span></span></button>
+        <button class="ctrl-btn" id="btn-search-2" aria-label="제품명으로 검색">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+        </button>
+      </div>
+      <p class="fine">결과는 표시 정보 기준이며 안전을 보장하지 않아요. 최종 확인은 포장지로 해주세요.</p>
+    </div>
+  </section>
+
+  <!-- 2. 상품 검색 -->
+  <section id="screen-search" class="screen light" aria-label="상품 검색">
+    <header class="bar">
+      <button class="icon-btn" data-back aria-label="뒤로">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <label for="search-input" class="sr-only">상품명 검색</label>
+      <input id="search-input" class="search-input" type="search" placeholder="상품명 또는 제조사" autocomplete="off">
+    </header>
+    <p id="search-summary" class="search-summary"></p>
+    <ul id="search-list" class="search-list"></ul>
+  </section>
+
+  <!-- 3. 결과 -->
+  <section id="screen-result" class="screen light" aria-label="스캔 결과">
+    <header class="bar">
+      <button class="icon-btn" data-back aria-label="뒤로">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <span class="bar-title">결과</span>
+      <span style="width:44px"></span>
+    </header>
+    <main id="result-body" class="result-body"></main>
+    <footer class="result-foot">
+      <button class="btn ghost" id="btn-rescan">다시 스캔</button>
+      <button class="btn primary" id="btn-save">기록에 저장</button>
+    </footer>
+  </section>
+
+  <!-- 알레르기 편집 -->
+  <div id="sheet-allergy" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="allergy-title">
+      <h2 id="allergy-title">내 알레르기</h2>
+      <p class="modal-sub">선택한 항목으로 모든 제품을 판정해요. 이 기기에만 저장돼요.</p>
+      <div id="allergy-grid" class="allergy-grid"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" data-close>취소</button>
+        <button class="btn primary" id="btn-allergy-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 로그인 -->
+  <div id="sheet-login" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="login-title">
+      <h2 id="login-title">로그인 / 회원가입</h2>
+      <p class="modal-sub">계정 기능은 준비 중이에요. 지금은 알레르기 설정과 기록이 이 기기에 저장돼요.</p>
+      <div class="modal-actions"><button class="btn primary" data-close>확인</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="data/rules.js"></script>
+<script src="data/products.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
