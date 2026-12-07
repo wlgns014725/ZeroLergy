@@ -195,7 +195,7 @@
   });
 
   // ---------- 사진 판독 (Tesseract.js OCR, 시험판) ----------
-  // 사진은 이 기기 안에서만 읽고 서버로 보내지 않는다.
+  // 글자 판독은 이 기기 안에서 하고, 사진은 '기록에 저장'을 누를 때만 내 계정 보관함에 올린다.
   let ocrWorker = null, ocrProgress = () => {}, ocrPhoto = "", ocrBusy = false;
   async function getWorker() {
     if (!window.Tesseract) throw new Error("tesseract.js 를 불러오지 못했어요");
@@ -389,7 +389,8 @@
          <button class="btn dark" id="btn-cta-photo">표시면 촬영하러 가기</button></div>` : "";
     const maker = makerName(p.m);
     const source = p.ocr
-      ? "출처: 직접 찍은 포장지 사진을 이 기기에서 글자 판독(OCR)한 결과 · 사진은 서버로 보내지 않아요"
+      ? "출처: 직접 찍은 포장지 사진을 이 기기에서 글자 판독(OCR)한 결과 · " +
+        (cloud.enabled ? "‘기록에 저장’을 누르면 사진도 내 계정에만 저장돼요" : "사진은 서버로 보내지 않아요")
       : `출처: ${META.source || ""} · 품목제조보고번호 ${p.id} · ${META.collected || ""} 수집`;
 
     $("#result-body").innerHTML = `
@@ -417,14 +418,28 @@
     const sel = store.allergies;
     store.addHistory(current.id);
     if (!cloud.enabled) return toast("기록에 저장했어요 (이 기기)");
-    const ok = await cloudSafe(() => cloud.addHistory({
-      product_id: current.id,
-      product_name: current.n,
-      status: analyze(current.a, current.r, sel).status,
-      allergies: sel,
-      scanned_via: currentHow
-    }), "서버 저장에 실패해서 이 기기에만 저장했어요");
-    if (ok) toast("기록에 저장했어요");
+    const saved = current, btn = $("#btn-save");
+    btn.disabled = true;
+    try {
+      // 사진 판독 기록이면 포장지 사진과 읽은 글자도 함께 저장
+      let photoPath = null, photoFailed = false;
+      if (saved.ocr && saved.img) {
+        try { photoPath = await cloud.uploadPhoto(saved.img); }
+        catch (e) { console.warn("[ZeroLergy] 사진 업로드 실패", e); photoFailed = true; }
+      }
+      const ok = await cloudSafe(() => cloud.addHistory({
+        product_id: saved.id,
+        product_name: saved.n,
+        status: analyze(saved.a, saved.r, sel).status,
+        allergies: sel,
+        scanned_via: currentHow,
+        ocr_text: saved.ocr ? saved.r : null,
+        photo_path: photoPath
+      }), "서버 저장에 실패해서 이 기기에만 저장했어요");
+      if (ok) toast(photoFailed ? "기록은 저장했지만 사진은 올리지 못했어요" : "기록에 저장했어요");
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   // ---------- 시작 ----------

@@ -5,6 +5,6 @@
 //             ⚠️ service_role / secret 키는 절대 여기에 넣지 마세요.
 // 비워 두면 서버 없이 이 기기(브라우저)에만 저장해요.
 window.ZL_SUPABASE = {
-  url: "",
-  anonKey: ""
+  url: "https://btmncwerxgtsnfhkczvi.supabase.co",
+  anonKey: "sb_publishable_8elEnXzW2MEjvg2kp0l2-A_BYqCGcif"
 };
