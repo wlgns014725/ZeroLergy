@@ -135,11 +135,16 @@
 
   // ---------- 카메라 / 바코드 ----------
   const video = $("#camera");
-  let detector = null, cameraOn = false, lastCode = "";
+  let detector = null, cameraOn = false, lastCode = "", imageCapture = null;
   async function startCamera() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      // 글자 판독용: 가능하면 영상 한 장면 대신 카메라 원본 해상도 사진을 찍는다 (안드로이드 크롬)
+      const track = s.getVideoTracks()[0];
+      try { imageCapture = "ImageCapture" in window ? new window.ImageCapture(track) : null; } catch { imageCapture = null; }
+      try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch { /* 지원 안 하면 무시 */ }
       video.srcObject = s;
       cameraOn = true;
       if ("BarcodeDetector" in window) {
@@ -176,6 +181,13 @@
       toast(detector ? "바코드를 찾지 못했어요. 번호를 직접 입력해도 돼요." : "이 브라우저는 바코드 자동 인식을 지원하지 않아요. 번호를 입력해 주세요.");
       $("#barcode-input").focus();
     } else if (cameraOn && video.readyState >= 2) {
+      if (imageCapture) {
+        try {
+          const blob = await imageCapture.takePhoto();
+          const bmp = await createImageBitmap(blob);
+          return runOcr(bmp);
+        } catch (e) { console.warn("[ZeroLergy] 원본 사진 촬영 실패, 영상 장면 사용", e); }
+      }
       const c = document.createElement("canvas");
       c.width = video.videoWidth; c.height = video.videoHeight;
       c.getContext("2d").drawImage(video, 0, 0);
@@ -208,7 +220,7 @@
   function prepare(src) {
     const w0 = src.videoWidth || src.naturalWidth || src.width;
     const h0 = src.videoHeight || src.naturalHeight || src.height;
-    const s = Math.min(1, 2000 / Math.max(w0, h0));
+    const s = Math.min(2, 2400 / Math.max(w0, h0));   // 작은 사진은 최대 2배까지 키움
     const c = document.createElement("canvas");
     c.width = Math.round(w0 * s); c.height = Math.round(h0 * s);
     const ctx = c.getContext("2d");
@@ -251,11 +263,11 @@
       $("#ocr-text").value = text;
       $("#ocr-progress").hidden = true;
       $("#ocr-edit").hidden = false;
-      $("#btn-ocr-judge").disabled = false;
+      updateJudgeButton();
       const warn = [];
-      if (hangul < 15) warn.push("읽어낸 한글이 거의 없어요. 원재료명·알레르기 표시면을 가까이서 밝게 다시 찍어주세요.");
+      if (hangul < MIN_HANGUL) warn.push("읽어낸 한글이 거의 없어서 판정하지 않았어요. 원재료명·알레르기 표시면을 화면 가득, 반사 없이 밝게 다시 찍어주세요. 글자를 직접 고쳐 넣어도 돼요.");
       else if (data.confidence < 60) warn.push(`판독 신뢰도가 낮아요 (${Math.round(data.confidence)}점). 글자를 포장지와 꼭 비교하거나 다시 찍어주세요.`);
-      if (hangul >= 15 && !/원재료|알레르기|알러지|함유/.test(squeeze(text))) warn.push("‘원재료명’이나 ‘알레르기’ 글자를 찾지 못했어요. 표시면이 맞는지 확인해 주세요.");
+      if (hangul >= MIN_HANGUL && !/원재료|알레르기|알러지|함유/.test(squeeze(text))) warn.push("‘원재료명’이나 ‘알레르기’ 글자를 찾지 못했어요. 표시면이 맞는지 확인해 주세요.");
       if (warn.length) { $("#ocr-warn").innerHTML = warn.map(esc).join("<br>"); $("#ocr-warn").hidden = false; }
     } catch (e) {
       console.warn("[ZeroLergy] OCR 실패", e);
@@ -285,6 +297,16 @@
     const label = parts.filter(l => /알레르기|알러지|함유|혼입|제조시설|같은시설|같은공장/.test(l.replace(/\s/g, ""))).join("\n");
     return { a: label, r: parts.join("\n") };
   }
+  // 한글을 거의 못 읽었으면 판정하지 않는다 (엉뚱한 글자로 '해당 없음'이 나오는 것을 막기 위해).
+  // 사용자가 포장지를 보고 글자를 직접 고쳐 넣으면 다시 판정할 수 있다.
+  const MIN_HANGUL = 15;
+  function updateJudgeButton() {
+    const n = ($("#ocr-text").value.match(/[가-힣]/g) || []).length;
+    const ok = n >= MIN_HANGUL;
+    $("#btn-ocr-judge").disabled = !ok;
+    $("#btn-ocr-judge").textContent = ok ? "이 내용으로 판정" : "글자가 부족해 판정할 수 없어요";
+  }
+  $("#ocr-text").addEventListener("input", updateJudgeButton);
   $("#btn-ocr-retake").addEventListener("click", () => {
     if (cameraOn) { goHome(); setMode("photo"); } else $("#album-input").click();
   });
