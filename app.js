@@ -1,0 +1,315 @@
+// ZeroLergy 웹앱 화면 동작
+(function () {
+  const $ = s => document.querySelector(s);
+  const PRODUCTS = window.ZL_PRODUCTS || [];
+  const META = window.ZL_META || {};
+  const { analyze, allergenNames } = window.ZL_ENGINE;
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const norm = s => String(s || "").replace(/\s/g, "").toLowerCase();
+  // 받침에 따라 이/가 선택
+  const iga = w => {
+    const c = String(w).charCodeAt(String(w).length - 1);
+    return (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0) ? "이" : "가";
+  };
+
+  // ---------- 상태 ----------
+  const store = {
+    get allergies() { try { return JSON.parse(localStorage.getItem("zl_allergies")) || []; } catch { return []; } },
+    set allergies(v) { localStorage.setItem("zl_allergies", JSON.stringify(v)); },
+    addHistory(id) {
+      const h = JSON.parse(localStorage.getItem("zl_history") || "[]").filter(x => x.id !== id);
+      h.unshift({ id, at: new Date().toISOString() });
+      localStorage.setItem("zl_history", JSON.stringify(h.slice(0, 100)));
+    }
+  };
+
+  // ---------- 서버(Supabase) 동기화 ----------
+  // 이 기기 저장(localStorage)은 항상 하고, 서버가 연결돼 있으면 서버에도 저장한다.
+  const cloud = window.ZL_CLOUD || { enabled: false, init: async () => false };
+  function setSyncText() {
+    const t = cloud.enabled ? "서버에 저장돼서 앱을 다시 열어도 유지돼요." : "이 기기에만 저장돼요.";
+    $("#sync-state").textContent = t;
+    $("#login-state").textContent = cloud.enabled
+      ? "지금은 로그인 없이 임시 계정으로 서버에 저장되고 있어요. 로그인을 붙이면 이 기록을 그대로 이어서 쓸 수 있어요."
+      : "지금은 알레르기 설정과 기록이 이 기기에 저장돼요.";
+  }
+  async function cloudSafe(task, failMsg) {
+    if (!cloud.enabled) return false;
+    try { await task(); return true; }
+    catch (e) { console.warn("[ZeroLergy]", e); toast(failMsg); return false; }
+  }
+  async function startSync() {
+    await cloud.init();
+    setSyncText();
+    if (!cloud.enabled) return;
+    try {
+      const remote = await cloud.loadAllergies();
+      const local = store.allergies;
+      if (remote) {
+        store.allergies = remote;           // 서버 값이 기준
+        renderMyChips();
+        $("#sheet-allergy").hidden = true;  // 처음 선택 창이 떠 있었다면 닫기
+      } else if (localStorage.getItem("zl_allergies")) {
+        await cloud.saveAllergies(local);   // 서버에 아직 없으면 이 기기 값을 올림
+      }
+    } catch (e) { console.warn("[ZeroLergy] 알레르기 불러오기 실패", e); }
+  }
+  let mode = "photo";
+  const byBarcode = new Map();
+  PRODUCTS.forEach(p => (p.bc || []).forEach(code => byBarcode.set(code, p)));
+  PRODUCTS.forEach(p => { p._key = norm(p.n + " " + p.m); });
+
+  // ---------- 화면 전환 ----------
+  const stack = ["screen-home"];
+  function show(id, push = true) {
+    document.querySelectorAll(".screen").forEach(s => s.classList.toggle("active", s.id === id));
+    if (push && stack[stack.length - 1] !== id) stack.push(id);
+  }
+  function back() {
+    if (stack.length > 1) stack.pop();
+    show(stack[stack.length - 1], false);
+  }
+  function goHome() { stack.length = 1; show("screen-home", false); }
+  document.querySelectorAll("[data-back]").forEach(b => b.addEventListener("click", back));
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  // ---------- 내 알레르기 ----------
+  function renderMyChips() {
+    const a = store.allergies;
+    $("#my-chips").innerHTML = '<span class="label">내 알레르기</span>' +
+      (a.length ? a.map(x => `<span class="chip">${esc(x)}</span>`).join("")
+                : '<span class="chip neutral">설정해 주세요</span>');
+  }
+  let draft = [];
+  function openAllergy() {
+    draft = store.allergies.slice();
+    $("#allergy-grid").innerHTML = allergenNames.map(n =>
+      `<button type="button" aria-pressed="${draft.includes(n)}" data-name="${esc(n)}">${esc(n)}</button>`).join("");
+    $("#sheet-allergy").hidden = false;
+  }
+  $("#allergy-grid").addEventListener("click", e => {
+    const b = e.target.closest("button[data-name]");
+    if (!b) return;
+    const n = b.dataset.name;
+    draft = draft.includes(n) ? draft.filter(x => x !== n) : draft.concat(n);
+    b.setAttribute("aria-pressed", draft.includes(n));
+  });
+  $("#btn-allergy-save").addEventListener("click", () => {
+    store.allergies = draft;
+    cloudSafe(() => cloud.saveAllergies(draft), "서버 저장에 실패해서 이 기기에만 저장했어요");
+    $("#sheet-allergy").hidden = true;
+    renderMyChips();
+    if ($("#screen-search").classList.contains("active")) runSearch();
+    if ($("#screen-result").classList.contains("active") && current) renderResult(current);
+    toast(draft.length ? `${draft.length}개 항목으로 판정해요` : "알레르기를 선택하지 않으면 모두 '확인 필요'로 나와요");
+  });
+  $("#btn-edit-allergy").addEventListener("click", openAllergy);
+  document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => { b.closest(".modal").hidden = true; }));
+  $("#btn-login").addEventListener("click", () => { $("#sheet-login").hidden = false; });
+
+  // ---------- 스캔 방식 ----------
+  function setMode(m) {
+    mode = m;
+    $("#mode-photo").classList.toggle("on", m === "photo");
+    $("#mode-barcode").classList.toggle("on", m === "barcode");
+    $("#mode-photo").setAttribute("aria-pressed", m === "photo");
+    $("#mode-barcode").setAttribute("aria-pressed", m === "barcode");
+    $("#finder").className = "finder " + m;
+    $("#hint").textContent = m === "photo" ? "제품 앞면이나 원재료 표시면을 틀 안에 맞춰 찍어주세요"
+                                          : "바코드를 틀 안에 맞추면 자동으로 인식해요";
+    $("#barcode-form").hidden = m !== "barcode";
+    $("#btn-shutter").setAttribute("aria-label", m === "photo" ? "제품 촬영" : "바코드 스캔");
+  }
+  $("#mode-photo").addEventListener("click", () => setMode("photo"));
+  $("#mode-barcode").addEventListener("click", () => setMode("barcode"));
+
+  // ---------- 카메라 / 바코드 ----------
+  const video = $("#camera");
+  let detector = null, cameraOn = false, lastCode = "";
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      video.srcObject = s;
+      cameraOn = true;
+      if ("BarcodeDetector" in window) {
+        try { detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] }); } catch { detector = null; }
+      }
+      setInterval(autoDetect, 500);
+    } catch { cameraOn = false; }
+  }
+  async function detectOnce() {
+    if (!detector || !cameraOn || video.readyState < 2) return null;
+    try { const r = await detector.detect(video); return r.length ? r[0].rawValue : null; } catch { return null; }
+  }
+  async function autoDetect() {
+    if (mode !== "barcode" || !$("#screen-home").classList.contains("active")) return;
+    const code = await detectOnce();
+    if (code && code !== lastCode) { lastCode = code; lookupBarcode(code); setTimeout(() => { lastCode = ""; }, 4000); }
+  }
+  function lookupBarcode(code) {
+    const digits = String(code).replace(/\D/g, "");
+    const p = digits.length >= 8 ? byBarcode.get(digits) : null;
+    if (p) openResult(p, "바코드로 인식");
+    else toast(`바코드 ${code}는 아직 데이터에 없어요. 제품명으로 검색해 보세요.`);
+  }
+  $("#barcode-form").addEventListener("submit", e => {
+    e.preventDefault();
+    const v = $("#barcode-input").value.trim();
+    if (v) lookupBarcode(v);
+  });
+
+  const PHOTO_MSG = "사진으로 제품을 알아보는 기능은 준비 중이에요. 제품명으로 찾아주세요.";
+  $("#btn-shutter").addEventListener("click", async () => {
+    if (mode === "barcode") {
+      const code = await detectOnce();
+      if (code) return lookupBarcode(code);
+      toast(detector ? "바코드를 찾지 못했어요. 번호를 직접 입력해도 돼요." : "이 브라우저는 바코드 자동 인식을 지원하지 않아요. 번호를 입력해 주세요.");
+      $("#barcode-input").focus();
+    } else {
+      toast(PHOTO_MSG);
+      setTimeout(openSearch, 700);
+    }
+  });
+  $("#album-input").addEventListener("change", e => { if (e.target.files.length) { toast(PHOTO_MSG); setTimeout(openSearch, 700); } e.target.value = ""; });
+
+  // ---------- 검색 ----------
+  function openSearch() { show("screen-search"); setTimeout(() => $("#search-input").focus(), 50); runSearch(); }
+  $("#btn-open-search").addEventListener("click", openSearch);
+  $("#btn-search-2").addEventListener("click", openSearch);
+
+  const BADGE = { "위험": "b-danger", "확인 필요": "b-warn", "표시상 해당 없음": "b-none" };
+  let searchTimer;
+  $("#search-input").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 180); });
+  let lastResults = [];
+  function runSearch() {
+    const q = norm($("#search-input").value);
+    const list = $("#search-list");
+    if (!q) {
+      $("#search-summary").textContent = `${(META.count || PRODUCTS.length).toLocaleString()}개 제품에서 검색해요 · ${META.collected || ""} 수집`;
+      list.innerHTML = "";
+      return;
+    }
+    const hits = PRODUCTS.filter(p => p._key.includes(q));
+    lastResults = hits.slice(0, 50);
+    $("#search-summary").textContent = hits.length ? `검색 결과 ${hits.length.toLocaleString()}개${hits.length > 50 ? " · 상위 50개 표시" : ""}` : "검색 결과가 없어요. 다른 이름으로 찾아보세요.";
+    const sel = store.allergies;
+    list.innerHTML = lastResults.map((p, i) => {
+      const st = analyze(p.a, p.r, sel).status;
+      return `<li><button class="item" data-i="${i}">
+        ${p.img ? `<img class="thumb" src="${esc(p.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="thumb"></span>'}
+        <span class="item-txt"><span class="item-name">${esc(p.n)}</span><span class="item-sub">${esc(p.m)} · ${esc(p.k)}</span></span>
+        <span class="badge ${BADGE[st]}">${esc(st)}</span></button></li>`;
+    }).join("");
+  }
+  $("#search-list").addEventListener("click", e => {
+    const b = e.target.closest("button[data-i]");
+    if (b) openResult(lastResults[+b.dataset.i], "검색으로 찾음");
+  });
+
+  // ---------- 결과 ----------
+  let current = null, currentHow = "";
+  function openResult(p, how) { current = p; currentHow = how; renderResult(p); show("screen-result"); $("#result-body").scrollTop = 0; }
+
+  function highlight(text, strongWords, weakWords) {
+    let html = esc(text);
+    const all = strongWords.map(w => [w, ""]).concat(weakWords.map(w => [w, "weak"])).sort((a, b) => b[0].length - a[0].length);
+    if (!all.length) return html;
+    const cls = Object.fromEntries(all.map(([w, c]) => [w, c]));
+    const re = new RegExp(all.map(([w]) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+    return html.replace(re, m => `<mark class="${cls[m]}">${m}</mark>`);
+  }
+
+  const ICON = {
+    "위험": '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17.5" x2="12" y2="17.6"/></svg>',
+    "확인 필요": '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.4"/><line x1="12" y1="17" x2="12" y2="17.1"/></svg>',
+    "표시상 해당 없음": '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>'
+  };
+  const VCLASS = { "위험": "v-danger", "확인 필요": "v-warn", "표시상 해당 없음": "v-none" };
+
+  function renderResult(p) {
+    const sel = store.allergies;
+    const res = analyze(p.a, p.r, sel);
+    const per = res.perAllergen;
+    const danger = Object.keys(per).filter(k => per[k].status === "위험");
+    const strongW = [], weakW = [];
+    Object.values(per).forEach(v => (v.status === "위험" ? strongW : weakW).push(...v.words));
+
+    let msg;
+    if (!sel.length) msg = "내 알레르기를 먼저 설정해 주세요. 설정한 항목으로 판정해요.";
+    else if (res.status === "위험") msg = `내 알레르기 중 <b>${esc(danger.join(", "))}</b>${iga(danger[danger.length - 1])} 발견됐어요.`;
+    else if (res.status === "확인 필요") msg = res.labelUnknown
+      ? "이 제품은 알레르기 표시가 <b>‘알수없음’</b>이에요. 원재료에서 확실한 표현은 찾지 못했지만, 표시로는 확인할 수 없어요."
+      : "원료가 분명하지 않은 표현이 있어 포장지 확인이 필요해요.";
+    else msg = `알레르기 표시와 원재료에서 내 알레르기 ${sel.length}개를 찾지 못했어요. 안전을 보장하는 결과는 아니에요.`;
+
+    const rows = sel.map(n => {
+      const v = per[n];
+      const words = v.words.length ? ` (${esc(v.words.join(", "))})` : "";
+      return `<div class="row"><div><b>${esc(n)}</b><small>${esc(v.reason)}${words}</small></div>
+        <span class="badge ${BADGE[v.status]}">${esc(v.status)}</span></div>`;
+    }).join("");
+
+    const mismatch = danger.filter(n => per[n].inRaw && !per[n].inLabel);
+    const mmWords = mismatch.flatMap(n => per[n].words);
+    const callout = mismatch.length && !res.labelUnknown
+      ? `<div class="callout">알레르기 표시에는 없지만 원재료에 <b>${esc(mmWords.join(", "))}</b>${iga(mmWords[mmWords.length - 1])} 들어 있어요. 표시만 보면 놓칠 수 있는 제품이에요.</div>` : "";
+
+    const cta = res.status === "확인 필요"
+      ? `<div class="card cta"><b>포장지로 직접 확인해 보세요</b>
+         <span>포장지의 원재료·알레르기 표시면을 확인해 주세요. 표시면 촬영 판정 기능은 준비 중이에요.</span>
+         <button class="btn dark" id="btn-cta-photo">표시면 촬영하러 가기</button></div>` : "";
+
+    $("#result-body").innerHTML = `
+      <section class="card prod">
+        ${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.n)} 제품 사진" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph'}))">` : '<span class="ph"></span>'}
+        <div><h1>${esc(p.n)}</h1><div class="sub">${esc(p.m)} · ${esc(p.k)}</div><div class="sub" style="font-size:12px;color:var(--muted)">${esc(currentHow)} · HACCP 데이터</div></div>
+      </section>
+      <section class="verdict ${VCLASS[res.status]}"><div class="head">${ICON[res.status]}<span>${esc(res.status)}</span></div><p>${msg}</p></section>
+      ${rows ? `<section class="card rows">${rows}</section>` : ""}
+      ${callout}${cta}
+      <section class="card">
+        <div class="sec-label">원재료명</div>
+        <p class="raw">${highlight(p.r || "정보 없음", strongW, weakW)}</p>
+        <div class="sec-label">알레르기 표시</div>
+        <p class="raw">${esc(p.a || "정보 없음")}</p>
+        <p class="source">출처: ${esc(META.source || "")} · 품목제조보고번호 ${esc(p.id)} · ${esc(META.collected || "")} 수집</p>
+      </section>
+      <p class="fine">‘표시상 해당 없음’은 안전하다는 뜻이 아니에요. 제조시설 혼입이나 표시 변경이 있을 수 있으니 최종 확인은 포장지로 해주세요.</p>`;
+    const c = $("#btn-cta-photo");
+    if (c) c.addEventListener("click", () => { goHome(); setMode("photo"); });
+  }
+  $("#btn-rescan").addEventListener("click", goHome);
+  $("#btn-save").addEventListener("click", async () => {
+    if (!current) return;
+    const sel = store.allergies;
+    store.addHistory(current.id);
+    if (!cloud.enabled) return toast("기록에 저장했어요 (이 기기)");
+    const ok = await cloudSafe(() => cloud.addHistory({
+      product_id: current.id,
+      product_name: current.n,
+      status: analyze(current.a, current.r, sel).status,
+      allergies: sel,
+      scanned_via: currentHow
+    }), "서버 저장에 실패해서 이 기기에만 저장했어요");
+    if (ok) toast("기록에 저장했어요");
+  });
+
+  // ---------- 시작 ----------
+  renderMyChips();
+  setMode("photo");
+  startCamera();
+  startSync().then(() => {
+    // 서버에도 이 기기에도 설정이 없으면 처음 한 번 선택 창을 띄움
+    if (!localStorage.getItem("zl_allergies")) openAllergy();
+  });
+})();
