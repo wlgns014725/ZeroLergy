@@ -103,7 +103,7 @@
   <div id="sheet-allergy" class="modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="allergy-title">
       <h2 id="allergy-title">내 알레르기</h2>
-      <p class="modal-sub">선택한 항목으로 모든 제품을 판정해요. 이 기기에만 저장돼요.</p>
+      <p class="modal-sub">선택한 항목으로 모든 제품을 판정해요. <span id="sync-state">이 기기에만 저장돼요.</span></p>
       <div id="allergy-grid" class="allergy-grid"></div>
       <div class="modal-actions">
         <button class="btn ghost" data-close>취소</button>
@@ -116,7 +116,7 @@
   <div id="sheet-login" class="modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="login-title">
       <h2 id="login-title">로그인 / 회원가입</h2>
-      <p class="modal-sub">계정 기능은 준비 중이에요. 지금은 알레르기 설정과 기록이 이 기기에 저장돼요.</p>
+      <p class="modal-sub">이메일·소셜 로그인은 준비 중이에요. <span id="login-state">지금은 알레르기 설정과 기록이 이 기기에 저장돼요.</span></p>
       <div class="modal-actions"><button class="btn primary" data-close>확인</button></div>
     </div>
   </div>
@@ -124,6 +124,9 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script>
+<script src="js/cloud.js"></script>
 <script src="data/rules.js"></script>
 <script src="data/products.js"></script>
 <script src="js/engine.js"></script>
