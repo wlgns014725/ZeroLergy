@@ -99,6 +99,35 @@
     </footer>
   </section>
 
+  <!-- 4. 사진 판독 (OCR) -->
+  <section id="screen-ocr" class="screen light" aria-label="사진 판독">
+    <header class="bar">
+      <button class="icon-btn" data-back aria-label="뒤로">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <span class="bar-title">사진 판독 <small class="beta">시험판</small></span>
+      <span style="width:44px"></span>
+    </header>
+    <main class="result-body ocr-body">
+      <img id="ocr-img" class="ocr-img" alt="찍은 포장지 사진">
+      <section id="ocr-progress" class="card ocr-progress">
+        <div id="ocr-status">글자를 읽을 준비를 하고 있어요</div>
+        <progress id="ocr-bar" max="1" value="0"></progress>
+        <small>처음 한 번은 한국어 글자 데이터를 내려받느라 조금 걸려요.</small>
+      </section>
+      <div id="ocr-warn" class="callout" hidden></div>
+      <section class="card" id="ocr-edit" hidden>
+        <label for="ocr-text" class="sec-label">읽어낸 글자 (틀린 글자는 고쳐주세요)</label>
+        <textarea id="ocr-text" class="ocr-text" rows="9" spellcheck="false"></textarea>
+        <p class="ocr-tip">원재료명과 알레르기 표시 부분이 잘 읽혔는지 포장지와 비교해 주세요. 사진 판독은 글자를 잘못 읽을 수 있어요.</p>
+      </section>
+    </main>
+    <footer class="result-foot">
+      <button class="btn ghost" id="btn-ocr-retake">다시 찍기</button>
+      <button class="btn primary" id="btn-ocr-judge" disabled>이 내용으로 판정</button>
+    </footer>
+  </section>
+
   <!-- 알레르기 편집 -->
   <div id="sheet-allergy" class="modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="allergy-title">
@@ -125,6 +154,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 <script src="js/config.js"></script>
 <script src="js/cloud.js"></script>
 <script src="data/rules.js"></script>

@@ -6,6 +6,7 @@
   const { analyze, allergenNames } = window.ZL_ENGINE;
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const makerName = m => !m || /알수없음|미상/.test(m) ? "제조사 정보 없음" : m;
   const norm = s => String(s || "").replace(/\s/g, "").toLowerCase();
   // 받침에 따라 이/가 선택
   const iga = w => {
@@ -168,19 +169,131 @@
     if (v) lookupBarcode(v);
   });
 
-  const PHOTO_MSG = "사진으로 제품을 알아보는 기능은 준비 중이에요. 제품명으로 찾아주세요.";
   $("#btn-shutter").addEventListener("click", async () => {
     if (mode === "barcode") {
       const code = await detectOnce();
       if (code) return lookupBarcode(code);
       toast(detector ? "바코드를 찾지 못했어요. 번호를 직접 입력해도 돼요." : "이 브라우저는 바코드 자동 인식을 지원하지 않아요. 번호를 입력해 주세요.");
       $("#barcode-input").focus();
+    } else if (cameraOn && video.readyState >= 2) {
+      const c = document.createElement("canvas");
+      c.width = video.videoWidth; c.height = video.videoHeight;
+      c.getContext("2d").drawImage(video, 0, 0);
+      runOcr(c);
     } else {
-      toast(PHOTO_MSG);
-      setTimeout(openSearch, 700);
+      $("#album-input").click();   // 카메라가 없으면 사진 선택으로
     }
   });
-  $("#album-input").addEventListener("change", e => { if (e.target.files.length) { toast(PHOTO_MSG); setTimeout(openSearch, 700); } e.target.value = ""; });
+  $("#album-input").addEventListener("change", e => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => { runOcr(img); URL.revokeObjectURL(img.src); };
+    img.onerror = () => toast("사진을 열 수 없어요. 다른 사진으로 시도해 주세요.");
+    img.src = URL.createObjectURL(f);
+  });
+
+  // ---------- 사진 판독 (Tesseract.js OCR, 시험판) ----------
+  // 사진은 이 기기 안에서만 읽고 서버로 보내지 않는다.
+  let ocrWorker = null, ocrProgress = () => {}, ocrPhoto = "", ocrBusy = false;
+  async function getWorker() {
+    if (!window.Tesseract) throw new Error("tesseract.js 를 불러오지 못했어요");
+    if (!ocrWorker) {
+      ocrWorker = await window.Tesseract.createWorker("kor", 1, { logger: m => ocrProgress(m) });
+    }
+    return ocrWorker;
+  }
+  // 글자가 잘 보이도록 크기 맞추고 흑백 + 대비 강화
+  function prepare(src) {
+    const w0 = src.videoWidth || src.naturalWidth || src.width;
+    const h0 = src.videoHeight || src.naturalHeight || src.height;
+    const s = Math.min(1, 2000 / Math.max(w0, h0));
+    const c = document.createElement("canvas");
+    c.width = Math.round(w0 * s); c.height = Math.round(h0 * s);
+    const ctx = c.getContext("2d");
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    const photo = c.toDataURL("image/jpeg", 0.7);
+    const d = ctx.getImageData(0, 0, c.width, c.height), px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      let g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      g = Math.max(0, Math.min(255, (g - 128) * 1.5 + 128));
+      px[i] = px[i + 1] = px[i + 2] = g;
+    }
+    ctx.putImageData(d, 0, 0);
+    return { canvas: c, photo };
+  }
+  const STEP = { "loading tesseract core": "판독 엔진 불러오는 중", "initializing tesseract": "판독 엔진 준비 중",
+    "loading language traineddata": "한국어 글자 데이터 받는 중", "initializing api": "판독 준비 중", "recognizing text": "글자 읽는 중" };
+
+  async function runOcr(src) {
+    if (ocrBusy) return;
+    ocrBusy = true;
+    const { canvas, photo } = prepare(src);
+    ocrPhoto = photo;
+    $("#ocr-img").src = photo;
+    $("#ocr-progress").hidden = false;
+    $("#ocr-edit").hidden = true;
+    $("#ocr-warn").hidden = true;
+    $("#btn-ocr-judge").disabled = true;
+    $("#ocr-bar").value = 0;
+    $("#ocr-status").textContent = "글자를 읽을 준비를 하고 있어요";
+    show("screen-ocr");
+    ocrProgress = m => {
+      $("#ocr-status").textContent = (STEP[m.status] || m.status) + (m.progress ? ` ${Math.round(m.progress * 100)}%` : "");
+      $("#ocr-bar").value = m.progress || 0;
+    };
+    try {
+      const w = await getWorker();
+      const { data } = await w.recognize(canvas);
+      const text = cleanOcr(data.text);
+      const hangul = (text.match(/[가-힣]/g) || []).length;
+      $("#ocr-text").value = text;
+      $("#ocr-progress").hidden = true;
+      $("#ocr-edit").hidden = false;
+      $("#btn-ocr-judge").disabled = false;
+      const warn = [];
+      if (hangul < 15) warn.push("읽어낸 한글이 거의 없어요. 원재료명·알레르기 표시면을 가까이서 밝게 다시 찍어주세요.");
+      else if (data.confidence < 60) warn.push(`판독 신뢰도가 낮아요 (${Math.round(data.confidence)}점). 글자를 포장지와 꼭 비교하거나 다시 찍어주세요.`);
+      if (hangul >= 15 && !/원재료|알레르기|알러지|함유/.test(squeeze(text))) warn.push("‘원재료명’이나 ‘알레르기’ 글자를 찾지 못했어요. 표시면이 맞는지 확인해 주세요.");
+      if (warn.length) { $("#ocr-warn").innerHTML = warn.map(esc).join("<br>"); $("#ocr-warn").hidden = false; }
+    } catch (e) {
+      console.warn("[ZeroLergy] OCR 실패", e);
+      $("#ocr-status").textContent = "글자를 읽지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.";
+    } finally {
+      ocrBusy = false;
+    }
+  }
+  // OCR 결과 다듬기: 여러 칸 공백·빈 줄 정리
+  function cleanOcr(t) {
+    return String(t || "").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  // OCR은 '우 유'처럼 한글 사이에 공백을 넣기도 해서, 판정용 글자는 한글 사이 공백을 없앤다
+  const squeeze = s => s.replace(/([가-힣])[ \t]+(?=[가-힣])/g, "$1");
+  // 알레르기 표시 문장과 전체 원재료 텍스트로 나누기
+  // 포장지의 줄바꿈은 문장과 상관없이 생기므로, 한 줄로 이은 뒤
+  // 문장 끝(.)과 항목 시작어(원재료명, 알레르기, 이 제품은 …) 기준으로 다시 나눈다.
+  // 판정 엔진은 이 단위로 '같은 제조시설' 문장을 원재료와 구분한다.
+  function sentences(text) {
+    const one = squeeze(text.replace(/\s*\n\s*/g, " "));
+    return one
+      .replace(/\s*(원재료명|알레르기|알러지|이제품은|본제품은|이 제품은|본 제품은|제품명|영양정보|내용량|소비기한|유통기한)/g, "\n$1")
+      .split(/\n|(?<=[.。])\s+/).map(s => s.trim()).filter(Boolean);
+  }
+  function splitLabel(text) {
+    const parts = sentences(text);
+    const label = parts.filter(l => /알레르기|알러지|함유|혼입|제조시설|같은시설|같은공장/.test(l.replace(/\s/g, ""))).join("\n");
+    return { a: label, r: parts.join("\n") };
+  }
+  $("#btn-ocr-retake").addEventListener("click", () => {
+    if (cameraOn) { goHome(); setMode("photo"); } else $("#album-input").click();
+  });
+  $("#btn-ocr-judge").addEventListener("click", () => {
+    const text = $("#ocr-text").value.trim();
+    if (!text) return toast("판정할 글자가 없어요. 다시 찍어주세요.");
+    const { a, r } = splitLabel(text);
+    openResult({ id: "사진 판독", n: "사진으로 읽은 제품", m: "", k: "포장지 사진", a, r, img: ocrPhoto, ocr: true }, "사진 판독(OCR)");
+  });
 
   // ---------- 검색 ----------
   function openSearch() { show("screen-search"); setTimeout(() => $("#search-input").focus(), 50); runSearch(); }
@@ -207,7 +320,7 @@
       const st = analyze(p.a, p.r, sel).status;
       return `<li><button class="item" data-i="${i}">
         ${p.img ? `<img class="thumb" src="${esc(p.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="thumb"></span>'}
-        <span class="item-txt"><span class="item-name">${esc(p.n)}</span><span class="item-sub">${esc(p.m)} · ${esc(p.k)}</span></span>
+        <span class="item-txt"><span class="item-name">${esc(p.n)}</span><span class="item-sub">${esc(makerName(p.m))} · ${esc(p.k)}</span></span>
         <span class="badge ${BADGE[st]}">${esc(st)}</span></button></li>`;
     }).join("");
   }
@@ -247,10 +360,14 @@
     let msg;
     if (!sel.length) msg = "내 알레르기를 먼저 설정해 주세요. 설정한 항목으로 판정해요.";
     else if (res.status === "위험") msg = `내 알레르기 중 <b>${esc(danger.join(", "))}</b>${iga(danger[danger.length - 1])} 발견됐어요.`;
-    else if (res.status === "확인 필요") msg = res.labelUnknown
+    else if (res.status === "확인 필요" && p.ocr && res.labelUnknown && !Object.values(per).some(v => v.words.length))
+      msg = "사진에서 알레르기 표시 문구를 찾지 못했어요. 표시면 전체가 나오게 다시 찍거나 포장지를 직접 확인해 주세요.";
+    else if (res.status === "확인 필요") msg = res.labelUnknown && !p.ocr
       ? "이 제품은 알레르기 표시가 <b>‘알수없음’</b>이에요. 원재료에서 확실한 표현은 찾지 못했지만, 표시로는 확인할 수 없어요."
       : "원료가 분명하지 않은 표현이 있어 포장지 확인이 필요해요.";
-    else msg = `알레르기 표시와 원재료에서 내 알레르기 ${sel.length}개를 찾지 못했어요. 안전을 보장하는 결과는 아니에요.`;
+    else msg = p.ocr
+      ? `사진에서 읽은 글자에서 내 알레르기 ${sel.length}개를 찾지 못했어요. 글자를 잘못 읽었을 수 있으니 포장지와 꼭 비교해 주세요.`
+      : `알레르기 표시와 원재료에서 내 알레르기 ${sel.length}개를 찾지 못했어요. 안전을 보장하는 결과는 아니에요.`;
 
     const rows = sel.map(n => {
       const v = per[n];
@@ -261,28 +378,34 @@
 
     const mismatch = danger.filter(n => per[n].inRaw && !per[n].inLabel);
     const mmWords = mismatch.flatMap(n => per[n].words);
-    const callout = mismatch.length && !res.labelUnknown
+    const callout = mismatch.length && !res.labelUnknown && !p.ocr
       ? `<div class="callout">알레르기 표시에는 없지만 원재료에 <b>${esc(mmWords.join(", "))}</b>${iga(mmWords[mmWords.length - 1])} 들어 있어요. 표시만 보면 놓칠 수 있는 제품이에요.</div>` : "";
+    const ocrNote = p.ocr
+      ? `<div class="callout">사진 판독(시험판) 결과예요. 글자를 잘못 읽으면 판정도 틀릴 수 있어요. 아래 글자를 포장지와 비교해 주세요.</div>` : "";
 
-    const cta = res.status === "확인 필요"
+    const cta = res.status === "확인 필요" && !p.ocr
       ? `<div class="card cta"><b>포장지로 직접 확인해 보세요</b>
-         <span>포장지의 원재료·알레르기 표시면을 확인해 주세요. 표시면 촬영 판정 기능은 준비 중이에요.</span>
+         <span>포장지의 원재료·알레르기 표시면을 찍으면 사진에서 글자를 읽어 다시 판정해요.</span>
          <button class="btn dark" id="btn-cta-photo">표시면 촬영하러 가기</button></div>` : "";
+    const maker = makerName(p.m);
+    const source = p.ocr
+      ? "출처: 직접 찍은 포장지 사진을 이 기기에서 글자 판독(OCR)한 결과 · 사진은 서버로 보내지 않아요"
+      : `출처: ${META.source || ""} · 품목제조보고번호 ${p.id} · ${META.collected || ""} 수집`;
 
     $("#result-body").innerHTML = `
       <section class="card prod">
         ${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.n)} 제품 사진" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph'}))">` : '<span class="ph"></span>'}
-        <div><h1>${esc(p.n)}</h1><div class="sub">${esc(p.m)} · ${esc(p.k)}</div><div class="sub" style="font-size:12px;color:var(--muted)">${esc(currentHow)} · HACCP 데이터</div></div>
+        <div><h1>${esc(p.n)}</h1><div class="sub">${p.ocr ? esc(p.k) : `${esc(maker)} · ${esc(p.k)}`}</div><div class="sub" style="font-size:12px;color:var(--muted)">${esc(currentHow)}${p.ocr ? "" : " · HACCP 데이터"}</div></div>
       </section>
       <section class="verdict ${VCLASS[res.status]}"><div class="head">${ICON[res.status]}<span>${esc(res.status)}</span></div><p>${msg}</p></section>
       ${rows ? `<section class="card rows">${rows}</section>` : ""}
-      ${callout}${cta}
+      ${ocrNote}${callout}${cta}
       <section class="card">
-        <div class="sec-label">원재료명</div>
-        <p class="raw">${highlight(p.r || "정보 없음", strongW, weakW)}</p>
-        <div class="sec-label">알레르기 표시</div>
-        <p class="raw">${esc(p.a || "정보 없음")}</p>
-        <p class="source">출처: ${esc(META.source || "")} · 품목제조보고번호 ${esc(p.id)} · ${esc(META.collected || "")} 수집</p>
+        <div class="sec-label">${p.ocr ? "사진에서 읽은 글자" : "원재료명"}</div>
+        <p class="raw" style="white-space:pre-line">${highlight(p.r || "정보 없음", strongW, weakW)}</p>
+        <div class="sec-label">알레르기 표시${p.ocr ? " (읽은 글자 중 해당 문장)" : ""}</div>
+        <p class="raw" style="white-space:pre-line">${esc(p.a || (p.ocr ? "찾지 못함" : "정보 없음"))}</p>
+        <p class="source">${esc(source)}</p>
       </section>
       <p class="fine">‘표시상 해당 없음’은 안전하다는 뜻이 아니에요. 제조시설 혼입이나 표시 변경이 있을 수 있으니 최종 확인은 포장지로 해주세요.</p>`;
     const c = $("#btn-cta-photo");
