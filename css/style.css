@@ -166,3 +166,16 @@ mark.weak{background:var(--warn-bg);color:var(--warn-ink)}
 .withdraw-btn{align-self:center;margin-top:14px;border:none;background:none;color:var(--muted);font-size:13px;text-decoration:underline;cursor:pointer;padding:6px}
 .withdraw-warn{font-size:13px;line-height:1.6}
 .btn.danger{border:none;background:var(--danger);color:#fff}
+.kakao-box{display:flex;flex-direction:column;gap:10px;margin-bottom:4px}
+.kakao-box[hidden]{display:none}
+.kakao-btn{height:50px;border:none;border-radius:12px;background:#FEE500;color:rgba(0,0,0,.85);font-size:15px;font-weight:700;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.consent .check.all{padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.c-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.c-row a{font-size:12px;color:var(--muted);white-space:nowrap}
+.c-table{width:calc(100% - 28px);margin:0 0 6px 28px;border-collapse:collapse;font-size:12px}
+.c-table th,.c-table td{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top;line-height:1.45}
+.c-table th{background:var(--bg);color:var(--ink-2);white-space:nowrap;font-weight:700;width:44px}
+.c-table td{color:var(--ink-2)}
+.consent-refuse{margin:4px 0 2px;font-size:12px;color:var(--muted);line-height:1.5}

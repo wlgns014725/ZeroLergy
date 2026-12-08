@@ -37,12 +37,18 @@
   }
 
   // ---------- 회원가입 / 로그인 ----------
-  let authMode = "signup", profile = null, suDraft = [];
+  const TERMS_VERSION = "2026-12-08";
+  let authMode = "signup", profile = null, profileLoaded = false, suDraft = [];
   async function refreshProfile() {
-    profile = null;
-    if (cloud.enabled && cloud.isMember) { try { profile = await cloud.loadProfile(); } catch (e) { console.warn("[ZeroLergy] 프로필 불러오기 실패", e); } }
+    profile = null; profileLoaded = false;
+    if (cloud.enabled && cloud.isMember) {
+      try { profile = await cloud.loadProfile(); profileLoaded = true; }
+      catch (e) { console.warn("[ZeroLergy] 프로필 불러오기 실패", e); }
+    }
     renderAccount();
   }
+  // 카카오로 처음 로그인했거나 프로필 없이 가입한 회원: 닉네임·알레르기·동의를 받아 가입을 마무리
+  const needsCompletion = () => cloud.enabled && cloud.isMember && profileLoaded && !profile;
   // 회원가입 폼의 알레르기 선택: 지금 설정된 값으로 시작
   function renderSignupAllergy() {
     suDraft = store.allergies.slice();
@@ -64,20 +70,32 @@
   function renderAccount() {
     const member = cloud.enabled && cloud.isMember;
     $("#login-label").textContent = member ? "내 계정" : "로그인";
-    $("#login-title").textContent = member ? "내 계정" : "로그인 / 회원가입";
-    $("#auth-form").hidden = !cloud.enabled || member;
+    $("#login-title").textContent = needsCompletion() ? "가입 마무리" : member ? "내 계정" : "로그인 / 회원가입";
+    const completing = needsCompletion();
+    $("#auth-form").hidden = !cloud.enabled || (member && !completing);
+    $("#kakao-box").hidden = member;
+    $("#email-fields").hidden = member;
+    if (completing) {
+      $("#signup-extra").hidden = false;
+      $("#auth-submit").textContent = "가입 완료";
+      $("#auth-note").textContent = "";
+      if (!$("#su-nick").value && cloud.kakaoName) $("#su-nick").value = cloud.kakaoName.slice(0, 20);
+    } else if (!member) {
+      setAuthMode(authMode);
+    }
     $("#withdraw-form").hidden = true;
     $("#pw-form").hidden = !(member && cloud.needsPassword && cloud.needsPassword());
-    $("#account-box").hidden = !member;
+    $("#account-box").hidden = !member || completing;
     if (member) {
       $("#acc-nick").textContent = profile && profile.nickname ? `${profile.nickname}님` : "회원";
-      $("#acc-email").textContent = cloud.email || "";
+      $("#acc-email").textContent = cloud.email || (cloud.viaKakao ? "카카오 계정으로 로그인" : "");
       const a = store.allergies;
       $("#acc-chips").innerHTML = a.length ? a.map(x => `<span class="chip">${esc(x)}</span>`).join("") : '<span class="chip neutral">선택한 알레르기 없음</span>';
     }
     let msg;
     if (!cloud.enabled) msg = "서버에 연결되지 않아 지금은 로그인할 수 없어요. 알레르기 설정과 기록은 이 기기에 저장돼요.";
-    else if (member) msg = `${cloud.email} 계정으로 로그인돼 있어요. 알레르기 설정과 기록이 계정에 저장돼요.`;
+    else if (needsCompletion()) msg = `${cloud.viaKakao ? "카카오 로그인이 됐어요. " : ""}닉네임과 내 알레르기를 정하고 동의하면 가입이 끝나요.`;
+    else if (member) msg = `${cloud.email || "카카오"} 계정으로 로그인돼 있어요. 알레르기 설정과 기록이 계정에 저장돼요.`;
     else if (cloud.pendingEmail) msg = `${cloud.pendingEmail}(으)로 확인 메일을 보냈어요. 메일의 링크를 누르면 가입이 끝나요. (스팸함도 확인해 주세요)`;
     else msg = "가입하면 다른 기기에서도 내 알레르기 설정과 기록을 그대로 볼 수 있어요.";
     $("#login-state").textContent = msg;
@@ -97,6 +115,26 @@
       : "로그인하면 그 계정에 저장된 알레르기 설정을 불러와요. 이 기기에서 가입 전에 저장한 기록은 이어지지 않아요.";
     authMsg("");
   }
+  // 가입 정보(닉네임·출생연도·알레르기·동의) 검사. 문제가 있으면 문자열(안내 문구)을 돌려준다.
+  function collectSignup() {
+    const nickname = $("#su-nick").value.trim();
+    const by = $("#su-birth").value.trim();
+    const year = new Date().getFullYear();
+    if (!nickname) return "닉네임을 입력해 주세요.";
+    if (by && !(+by >= 1900 && +by <= year)) return `출생연도는 1900~${year} 사이로 입력해 주세요.`;
+    if (by && year - +by < 14) return "만 14세 미만은 가입할 수 없어요.";
+    const need = ["su-age", "su-terms", "su-privacy", "su-health"].filter(id => !$("#" + id).checked);
+    if (need.length) return `필수 동의 ${need.length}개에 더 체크해 주세요.`;
+    const now = new Date().toISOString();
+    return { profile: { nickname, birth_year: by ? +by : null, agreed_privacy_at: now, agreed_health_at: now,
+                        agreed_terms_at: now, age_14_confirmed_at: now, terms_version: TERMS_VERSION },
+             allergies: suDraft.slice() };
+  }
+  $("#btn-kakao").addEventListener("click", async () => {
+    authMsg("카카오로 이동하고 있어요…", true);
+    try { await cloud.kakao(); }
+    catch (err) { console.warn("[ZeroLergy] 카카오 로그인 실패", err); authMsg(cloud.friendlyError(err)); }
+  });
   function authMsg(t, ok) { const m = $("#auth-msg"); m.textContent = t; m.classList.toggle("ok", !!ok); }
   $("#tab-signup").addEventListener("click", () => setAuthMode("signup"));
   $("#tab-signin").addEventListener("click", () => setAuthMode("signin"));
@@ -117,20 +155,29 @@
 
   $("#auth-form").addEventListener("submit", async e => {
     e.preventDefault();
+    if (needsCompletion()) {
+      const extra = collectSignup();
+      if (typeof extra === "string") return authMsg(extra);
+      const btn = $("#auth-submit"); btn.disabled = true; authMsg("저장하고 있어요…", true);
+      try {
+        await cloud.saveProfile(extra.profile);
+        await cloud.saveAllergies(extra.allergies);
+        profile = extra.profile;
+        applyAllergies(extra.allergies);
+        setSyncText();
+        $("#sheet-login").hidden = true;
+        toast(`가입했어요. ${extra.allergies.length ? `알레르기 ${extra.allergies.length}개로 판정해요` : "알레르기를 설정해 주세요"}`);
+      } catch (err) { console.warn("[ZeroLergy] 가입 마무리 실패", err); authMsg(cloud.friendlyError(err)); }
+      finally { btn.disabled = false; }
+      return;
+    }
     const email = $("#auth-email").value.trim(), pw = $("#auth-pw").value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg("이메일 주소 형식을 확인해 주세요.");
     if (pw.length < 6) return authMsg("비밀번호는 6자 이상으로 정해주세요.");
     let extra = null;
     if (authMode === "signup") {
-      const nickname = $("#su-nick").value.trim();
-      const by = $("#su-birth").value.trim();
-      const year = new Date().getFullYear();
-      if (!nickname) return authMsg("닉네임을 입력해 주세요.");
-      if (by && !(+by >= 1900 && +by <= year)) return authMsg(`출생연도는 1900~${year} 사이로 입력해 주세요.`);
-      if (!$("#su-privacy").checked || !$("#su-health").checked) return authMsg("필수 동의 2개에 체크해 주세요.");
-      const now = new Date().toISOString();
-      extra = { profile: { nickname, birth_year: by ? +by : null, agreed_privacy_at: now, agreed_health_at: now },
-                allergies: suDraft.slice() };
+      extra = collectSignup();
+      if (typeof extra === "string") return authMsg(extra);
     }
     const btn = $("#auth-submit"); btn.disabled = true; authMsg("처리 중이에요…", true);
     try {
@@ -172,7 +219,7 @@
     $("#withdraw-confirm").value = "";
     $("#withdraw-msg").textContent = "";
     $("#login-title").textContent = "회원 탈퇴";
-    $("#login-state").textContent = `${cloud.email} 계정을 삭제해요.`;
+    $("#login-state").textContent = `${cloud.email || "카카오로 가입한"} 계정을 삭제해요.`;
   });
   $("#btn-withdraw-cancel").addEventListener("click", renderAccount);
   $("#withdraw-form").addEventListener("submit", async e => {
@@ -215,7 +262,8 @@
   async function startSync() {
     await cloud.init();
     setSyncText();
-    refreshProfile();
+    await refreshProfile();
+    if (cloud.oauthError) toast("카카오 로그인을 마치지 못했어요: " + cloud.oauthError);
     if (!cloud.enabled) return;
     try {
       const remote = await cloud.loadAllergies();
@@ -642,6 +690,12 @@
   setMode("photo");
   startCamera();
   startSync().then(() => {
+    // 카카오로 처음 로그인했으면 가입 마무리 창(닉네임·알레르기·동의)을 띄움
+    if (needsCompletion()) {
+      renderSignupAllergy(); renderAccount(); $("#sheet-login").hidden = false;
+      $("#sheet-allergy").hidden = true;
+      return;
+    }
     // 확인 메일 링크로 돌아왔는데 아직 비밀번호가 없으면 바로 정하게 함
     if (cloud.enabled && cloud.needsPassword && cloud.needsPassword()) {
       renderAccount(); $("#sheet-login").hidden = false;

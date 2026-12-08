@@ -16,6 +16,7 @@
     try {
       client = window.supabase.createClient(cfg.url, cfg.anonKey);
       let { data: { session } } = await client.auth.getSession();
+      if (await handleOAuthReturn()) return false;   // 카카오 로그인 화면으로 다시 이동하는 중
       if (!session) {
         const { data, error } = await client.auth.signInAnonymously();
         if (error) throw error;
@@ -114,6 +115,46 @@
     cloud.email = u && !u.is_anonymous ? (u.email || u.new_email || null) : null;
     cloud.isMember = !!(u && !u.is_anonymous);
     cloud.pendingEmail = u && u.is_anonymous ? (u.new_email || null) : null;  // 확인 메일을 기다리는 주소
+    const ids = (u && u.identities) || [];
+    cloud.viaKakao = ids.some(i => i.provider === "kakao");
+    const kakao = ids.find(i => i.provider === "kakao");
+    cloud.kakaoName = kakao && kakao.identity_data ? (kakao.identity_data.nickname || kakao.identity_data.name || kakao.identity_data.full_name || null) : null;
+  }
+
+  // ---------- 카카오 로그인 ----------
+  // 임시 계정이면 카카오를 '연결'해서 같은 계정(user_id)을 유지하고,
+  // 그 카카오 계정이 이미 다른 회원 것이면 돌아온 뒤 그 회원으로 '로그인'한다.
+  const KAKAO_TRY = "zl_kakao_try";
+  cloud.kakao = async function () {
+    if (!cloud.enabled) throw new Error("서버에 연결되지 않았어요");
+    const options = { redirectTo: redirectUrl() };
+    if (cloud._user && cloud._user.is_anonymous && client.auth.linkIdentity) {
+      sessionStorage.setItem(KAKAO_TRY, "link");
+      const { error } = await client.auth.linkIdentity({ provider: "kakao", options });
+      if (!error) return;                       // 카카오 화면으로 이동
+      console.warn("[ZeroLergy] 카카오 연결 실패, 로그인으로 진행:", error.message);
+    }
+    sessionStorage.setItem(KAKAO_TRY, "signin");
+    const { error } = await client.auth.signInWithOAuth({ provider: "kakao", options });
+    if (error) { sessionStorage.removeItem(KAKAO_TRY); throw error; }
+  };
+  // 카카오에서 돌아왔을 때 주소에 붙은 오류 처리. true 면 다시 이동 중이라 화면 처리를 멈춘다.
+  async function handleOAuthReturn() {
+    const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
+    const code = q.get("error_code") || h.get("error_code");
+    const desc = q.get("error_description") || h.get("error_description");
+    const tried = sessionStorage.getItem(KAKAO_TRY);
+    sessionStorage.removeItem(KAKAO_TRY);
+    if (!code && !q.get("error") && !h.get("error")) return false;
+    history.replaceState(null, "", redirectUrl());   // 주소의 오류 표시 지우기
+    if (tried === "link" && /already|exists|linked/i.test(String(code) + String(desc))) {
+      // 이미 가입된 카카오 계정 → 그 계정으로 로그인
+      sessionStorage.setItem(KAKAO_TRY, "signin");
+      await client.auth.signInWithOAuth({ provider: "kakao", options: { redirectTo: redirectUrl() } });
+      return true;
+    }
+    cloud.oauthError = desc || code;
+    return false;
   }
   const redirectUrl = () => location.origin + location.pathname;
   const friendly = e => {
@@ -152,7 +193,7 @@
 
   // 이메일 확인 링크로 돌아온 뒤, 아직 비밀번호가 없으면 정한다
   cloud.needsPassword = function () {
-    return cloud.isMember && !(cloud._user && cloud._user.user_metadata && cloud._user.user_metadata.pw_set);
+    return cloud.isMember && !cloud.viaKakao && !(cloud._user && cloud._user.user_metadata && cloud._user.user_metadata.pw_set);
   };
   cloud.setPassword = async function (password) {
     const { data, error } = await client.auth.updateUser({ password, data: { pw_set: true } });
