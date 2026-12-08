@@ -204,9 +204,25 @@
         </div>
         <div class="modal-actions">
           <button type="button" class="btn ghost" id="btn-signout">로그아웃</button>
-          <button type="button" class="btn primary" data-close>확인</button>
+          <button type="button" class="btn primary" data-close>닫기</button>
         </div>
+        <button type="button" class="withdraw-btn" id="btn-withdraw">회원 탈퇴</button>
       </div>
+
+      <!-- 회원 탈퇴 확인 -->
+      <form id="withdraw-form" class="auth" hidden novalidate>
+        <div class="callout withdraw-warn">
+          <b>탈퇴하면 아래 정보가 바로 삭제되고 되돌릴 수 없어요.</b><br>
+          이메일 계정, 닉네임·출생연도, 내 알레르기 설정, 스캔 기록, 저장한 포장지 사진
+        </div>
+        <label for="withdraw-confirm">확인을 위해 <b>탈퇴</b>라고 입력해 주세요</label>
+        <input id="withdraw-confirm" type="text" autocomplete="off">
+        <p id="withdraw-msg" class="auth-msg" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="btn-withdraw-cancel">취소</button>
+          <button type="submit" class="btn danger" id="btn-withdraw-go">탈퇴하기</button>
+        </div>
+      </form>
 
       <div id="login-offline" class="modal-actions" hidden><button class="btn primary" data-close>확인</button></div>
     </div>

@@ -65,7 +65,8 @@
     const member = cloud.enabled && cloud.isMember;
     $("#login-label").textContent = member ? "내 계정" : "로그인";
     $("#login-title").textContent = member ? "내 계정" : "로그인 / 회원가입";
-    $("#auth-form").hidden = !cloud.enabled || member || !!cloud.pendingEmail;
+    $("#auth-form").hidden = !cloud.enabled || member;
+    $("#withdraw-form").hidden = true;
     $("#pw-form").hidden = !(member && cloud.needsPassword && cloud.needsPassword());
     $("#account-box").hidden = !member;
     if (member) {
@@ -80,7 +81,7 @@
     else if (cloud.pendingEmail) msg = `${cloud.pendingEmail}(으)로 확인 메일을 보냈어요. 메일의 링크를 누르면 가입이 끝나요. (스팸함도 확인해 주세요)`;
     else msg = "가입하면 다른 기기에서도 내 알레르기 설정과 기록을 그대로 볼 수 있어요.";
     $("#login-state").textContent = msg;
-    $("#login-offline").hidden = !( !cloud.enabled || (cloud.pendingEmail && !member) );
+    $("#login-offline").hidden = cloud.enabled;
   }
   function setAuthMode(m) {
     authMode = m;
@@ -162,6 +163,36 @@
     if (pw.length < 6) { $("#pw-msg").textContent = "비밀번호는 6자 이상으로 정해주세요."; return; }
     try { await cloud.setPassword(pw); $("#pw-new").value = ""; toast("비밀번호를 저장했어요"); setSyncText(); }
     catch (err) { $("#pw-msg").textContent = cloud.friendlyError(err); }
+  });
+
+  // ---------- 회원 탈퇴 ----------
+  $("#btn-withdraw").addEventListener("click", () => {
+    $("#account-box").hidden = true;
+    $("#withdraw-form").hidden = false;
+    $("#withdraw-confirm").value = "";
+    $("#withdraw-msg").textContent = "";
+    $("#login-title").textContent = "회원 탈퇴";
+    $("#login-state").textContent = `${cloud.email} 계정을 삭제해요.`;
+  });
+  $("#btn-withdraw-cancel").addEventListener("click", renderAccount);
+  $("#withdraw-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    if ($("#withdraw-confirm").value.trim() !== "탈퇴") { $("#withdraw-msg").textContent = "‘탈퇴’라고 정확히 입력해 주세요."; return; }
+    const btn = $("#btn-withdraw-go"); btn.disabled = true;
+    $("#withdraw-msg").textContent = "삭제하고 있어요…";
+    try {
+      await cloud.deleteAccount();
+      profile = null;
+      ["zl_allergies", "zl_history"].forEach(k => localStorage.removeItem(k));
+      renderMyChips();
+      setSyncText();
+      $("#sheet-login").hidden = true;
+      toast("탈퇴가 완료됐어요. 그동안 이용해 주셔서 고마워요");
+      openAllergy();
+    } catch (err) {
+      console.warn("[ZeroLergy] 탈퇴 실패", err);
+      $("#withdraw-msg").textContent = "탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요. (" + (err.message || err) + ")";
+    } finally { btn.disabled = false; }
   });
 
   $("#btn-signout").addEventListener("click", async () => {

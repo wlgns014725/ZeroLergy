@@ -21,7 +21,16 @@
         if (error) throw error;
         session = data.session;
       }
-      setUser(session.user);
+      // 저장된 세션의 사용자 정보는 오래됐을 수 있어서(예: 다른 기기에서 이메일 확인을 마친 경우) 서버에서 다시 받는다
+      let user = session.user;
+      try {
+        const { data: fresh, error: uerr } = await client.auth.getUser();
+        if (!uerr && fresh && fresh.user) {
+          if (user.is_anonymous && !fresh.user.is_anonymous) await client.auth.refreshSession();
+          user = fresh.user;
+        }
+      } catch { /* 네트워크 문제면 저장된 정보로 진행 */ }
+      setUser(user);
       cloud.enabled = true;
       return true;
     } catch (e) {
@@ -165,6 +174,27 @@
     setUser(null);
     cloud.enabled = false;
     return cloud.init();
+  };
+
+  // 회원 탈퇴: 내 사진을 먼저 지우고(DB 함수로는 사진 파일을 지울 수 없음) 계정을 지운다.
+  // 계정이 지워지면 프로필·알레르기 설정·기록은 DB에서 함께 지워진다.
+  cloud.deleteAccount = async function () {
+    if (!cloud.enabled || !cloud.userId) throw new Error("로그인 상태가 아니에요");
+    const bucket = client.storage.from("scan-photos");
+    for (;;) {
+      const { data: files, error } = await bucket.list(cloud.userId, { limit: 100 });
+      if (error) throw error;
+      if (!files || !files.length) break;
+      const { error: rmErr } = await bucket.remove(files.map(f => `${cloud.userId}/${f.name}`));
+      if (rmErr) throw rmErr;
+      if (files.length < 100) break;
+    }
+    const { error } = await client.rpc("delete_my_account");
+    if (error) throw error;
+    try { await client.auth.signOut({ scope: "local" }); } catch { /* 이미 지워진 계정 */ }
+    setUser(null);
+    cloud.enabled = false;
+    return cloud.init();   // 새 임시 계정으로 다시 시작
   };
 
   window.ZL_CLOUD = cloud;
