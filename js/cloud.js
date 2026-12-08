@@ -81,6 +81,21 @@
     return data;
   };
 
+  // ---------- 회원 프로필 (profiles 테이블) ----------
+  cloud.loadProfile = async function () {
+    if (!cloud.enabled) return null;
+    const { data, error } = await client.from("profiles")
+      .select("nickname, birth_year, agreed_privacy_at, agreed_health_at").maybeSingle();
+    if (error) throw error;
+    return data;
+  };
+  cloud.saveProfile = async function (p) {
+    if (!cloud.enabled) return;
+    const { error } = await client.from("profiles")
+      .upsert({ user_id: cloud.userId, ...p, updated_at: new Date().toISOString() });
+    if (error) throw error;
+  };
+
   // ---------- 회원가입 / 로그인 ----------
   // 처음에는 익명(임시) 계정으로 쓰다가, 회원가입하면 같은 계정에 이메일·비밀번호를 붙인다.
   // 그래서 회원가입해도 user_id 가 그대로라 알레르기 설정·기록·사진이 모두 이어진다.
@@ -106,8 +121,11 @@
 
   // 회원가입: 지금의 임시 계정에 이메일과 비밀번호를 붙인다.
   // 결과: "done"(바로 완료) 또는 "check-email"(확인 메일 발송, 링크를 누르면 완료)
-  cloud.signUp = async function (email, password) {
+  // profile·allergies 를 주면 이메일을 붙이기 전에 먼저 저장한다 (같은 계정이라 그대로 이어짐)
+  cloud.signUp = async function (email, password, extra) {
     if (!cloud.enabled) throw new Error("서버에 연결되지 않았어요");
+    if (extra && extra.profile) await cloud.saveProfile(extra.profile);
+    if (extra && extra.allergies) await cloud.saveAllergies(extra.allergies);
     const { data, error } = await client.auth.updateUser({ email }, { emailRedirectTo: redirectUrl() });
     if (error) throw error;
     const u = data.user;

@@ -37,7 +37,30 @@
   }
 
   // ---------- 회원가입 / 로그인 ----------
-  let authMode = "signup";
+  let authMode = "signup", profile = null, suDraft = [];
+  async function refreshProfile() {
+    profile = null;
+    if (cloud.enabled && cloud.isMember) { try { profile = await cloud.loadProfile(); } catch (e) { console.warn("[ZeroLergy] 프로필 불러오기 실패", e); } }
+    renderAccount();
+  }
+  // 회원가입 폼의 알레르기 선택: 지금 설정된 값으로 시작
+  function renderSignupAllergy() {
+    suDraft = store.allergies.slice();
+    $("#su-allergy").innerHTML = allergenNames.map(n =>
+      `<button type="button" aria-pressed="${suDraft.includes(n)}" data-name="${esc(n)}">${esc(n)}</button>`).join("");
+  }
+  $("#su-allergy").addEventListener("click", e => {
+    const b = e.target.closest("button[data-name]");
+    if (!b) return;
+    const n = b.dataset.name;
+    suDraft = suDraft.includes(n) ? suDraft.filter(x => x !== n) : suDraft.concat(n);
+    b.setAttribute("aria-pressed", suDraft.includes(n));
+  });
+  $("#su-all").addEventListener("change", e => document.querySelectorAll(".su-c").forEach(c => { c.checked = e.target.checked; }));
+  document.querySelectorAll(".su-c").forEach(c => c.addEventListener("change", () => {
+    $("#su-all").checked = [...document.querySelectorAll(".su-c")].every(x => x.checked);
+  }));
+  $("#acc-edit-allergy").addEventListener("click", () => { $("#sheet-login").hidden = true; openAllergy(); });
   function renderAccount() {
     const member = cloud.enabled && cloud.isMember;
     $("#login-label").textContent = member ? "내 계정" : "로그인";
@@ -45,6 +68,12 @@
     $("#auth-form").hidden = !cloud.enabled || member || !!cloud.pendingEmail;
     $("#pw-form").hidden = !(member && cloud.needsPassword && cloud.needsPassword());
     $("#account-box").hidden = !member;
+    if (member) {
+      $("#acc-nick").textContent = profile && profile.nickname ? `${profile.nickname}님` : "회원";
+      $("#acc-email").textContent = cloud.email || "";
+      const a = store.allergies;
+      $("#acc-chips").innerHTML = a.length ? a.map(x => `<span class="chip">${esc(x)}</span>`).join("") : '<span class="chip neutral">선택한 알레르기 없음</span>';
+    }
     let msg;
     if (!cloud.enabled) msg = "서버에 연결되지 않아 지금은 로그인할 수 없어요. 알레르기 설정과 기록은 이 기기에 저장돼요.";
     else if (member) msg = `${cloud.email} 계정으로 로그인돼 있어요. 알레르기 설정과 기록이 계정에 저장돼요.`;
@@ -60,6 +89,7 @@
     $("#tab-signup").setAttribute("aria-selected", m === "signup");
     $("#tab-signin").setAttribute("aria-selected", m === "signin");
     $("#auth-submit").textContent = m === "signup" ? "가입하기" : "로그인";
+    $("#signup-extra").hidden = m !== "signup";
     $("#auth-pw").setAttribute("autocomplete", m === "signup" ? "new-password" : "current-password");
     $("#auth-note").textContent = m === "signup"
       ? "지금까지 저장한 알레르기 설정과 기록이 가입한 계정으로 그대로 이어져요."
@@ -71,6 +101,12 @@
   $("#tab-signin").addEventListener("click", () => setAuthMode("signin"));
 
   // 로그인·회원가입 직후 알레르기 설정 맞추기: 계정에 있으면 그것을, 없으면 이 기기 값을 올린다
+  function applyAllergies(list) {
+    store.allergies = list;
+    renderMyChips();
+    if ($("#screen-search").classList.contains("active")) runSearch();
+    if ($("#screen-result").classList.contains("active") && current) renderResult(current);
+  }
   async function syncAllergiesAfterAuth() {
     const remote = await cloud.loadAllergies();
     if (remote) { store.allergies = remote; }
@@ -83,14 +119,31 @@
     const email = $("#auth-email").value.trim(), pw = $("#auth-pw").value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg("이메일 주소 형식을 확인해 주세요.");
     if (pw.length < 6) return authMsg("비밀번호는 6자 이상으로 정해주세요.");
+    let extra = null;
+    if (authMode === "signup") {
+      const nickname = $("#su-nick").value.trim();
+      const by = $("#su-birth").value.trim();
+      const year = new Date().getFullYear();
+      if (!nickname) return authMsg("닉네임을 입력해 주세요.");
+      if (by && !(+by >= 1900 && +by <= year)) return authMsg(`출생연도는 1900~${year} 사이로 입력해 주세요.`);
+      if (!$("#su-privacy").checked || !$("#su-health").checked) return authMsg("필수 동의 2개에 체크해 주세요.");
+      const now = new Date().toISOString();
+      extra = { profile: { nickname, birth_year: by ? +by : null, agreed_privacy_at: now, agreed_health_at: now },
+                allergies: suDraft.slice() };
+    }
     const btn = $("#auth-submit"); btn.disabled = true; authMsg("처리 중이에요…", true);
     try {
       if (authMode === "signup") {
-        const r = await cloud.signUp(email, pw);
-        if (r === "done") { toast("가입했어요. 기록이 계정에 저장돼요"); $("#sheet-login").hidden = true; }
+        const r = await cloud.signUp(email, pw, extra);
+        // 가입 때 고른 알레르기를 바로 스캐너 판정 기준(내 알레르기)으로 씀
+        applyAllergies(extra.allergies);
+        profile = extra.profile;
+        if (r === "done") { toast(`가입했어요. ${extra.allergies.length ? `알레르기 ${extra.allergies.length}개로 판정해요` : "알레르기를 설정해 주세요"}`); $("#sheet-login").hidden = true; }
+        else toast("확인 메일을 보냈어요. 메일의 링크를 눌러주세요");
       } else {
         await cloud.signIn(email, pw);
         await syncAllergiesAfterAuth();
+        await refreshProfile();
         localStorage.removeItem("zl_history");   // 이 기기의 임시 기록 목록은 새 계정과 섞지 않음
         toast("로그인했어요");
         $("#sheet-login").hidden = true;
@@ -114,6 +167,7 @@
   $("#btn-signout").addEventListener("click", async () => {
     if (!confirm("로그아웃할까요? 이 기기에 저장된 알레르기 설정도 지워져요. (계정에는 그대로 남아 있어요)")) return;
     await cloud.signOut();
+    profile = null;
     localStorage.removeItem("zl_allergies");
     localStorage.removeItem("zl_history");
     renderMyChips();
@@ -130,6 +184,7 @@
   async function startSync() {
     await cloud.init();
     setSyncText();
+    refreshProfile();
     if (!cloud.enabled) return;
     try {
       const remote = await cloud.loadAllergies();
@@ -202,7 +257,7 @@
   });
   $("#btn-edit-allergy").addEventListener("click", openAllergy);
   document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => { b.closest(".modal").hidden = true; }));
-  $("#btn-login").addEventListener("click", () => { renderAccount(); $("#sheet-login").hidden = false; });
+  $("#btn-login").addEventListener("click", () => { renderSignupAllergy(); renderAccount(); $("#sheet-login").hidden = false; });
 
   // ---------- 스캔 방식 ----------
   function setMode(m) {
