@@ -136,3 +136,16 @@ mark.weak{background:var(--warn-bg);color:var(--warn-ink)}
 .toast.show{opacity:1}
 
 [hidden]{display:none!important}
+
+/* 회원가입 / 로그인 */
+.auth{display:flex;flex-direction:column;gap:6px}
+.auth label{font-size:13px;font-weight:700;color:var(--ink-2);margin-top:6px}
+.auth label small{font-weight:400;color:var(--muted)}
+.auth input{height:48px;border:1px solid #C9D3CE;border-radius:12px;padding:0 14px;font-size:16px;font-family:inherit;color:var(--ink)}
+.auth input:focus{outline:2px solid var(--green);outline-offset:1px;border-color:transparent}
+.auth-tabs{display:flex;background:var(--bg);border-radius:12px;padding:4px;margin-bottom:4px}
+.auth-tabs button{flex:1;height:40px;border:none;border-radius:9px;background:none;font-size:14px;font-weight:700;color:var(--muted);cursor:pointer;font-family:inherit}
+.auth-tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.auth-note{margin:6px 0 0;font-size:12px;color:var(--muted);line-height:1.5}
+.auth-msg{margin:4px 0 8px;font-size:13px;font-weight:600;color:var(--danger-ink);min-height:1em;line-height:1.5}
+.auth-msg.ok{color:var(--green)}

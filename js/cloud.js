@@ -21,7 +21,7 @@
         if (error) throw error;
         session = data.session;
       }
-      cloud.userId = session.user.id;
+      setUser(session.user);
       cloud.enabled = true;
       return true;
     } catch (e) {
@@ -79,6 +79,74 @@
       .order("created_at", { ascending: false }).limit(limit);
     if (error) throw error;
     return data;
+  };
+
+  // ---------- 회원가입 / 로그인 ----------
+  // 처음에는 익명(임시) 계정으로 쓰다가, 회원가입하면 같은 계정에 이메일·비밀번호를 붙인다.
+  // 그래서 회원가입해도 user_id 가 그대로라 알레르기 설정·기록·사진이 모두 이어진다.
+  function setUser(u) {
+    cloud._user = u || null;
+    cloud.userId = u ? u.id : null;
+    cloud.email = u && !u.is_anonymous ? (u.email || u.new_email || null) : null;
+    cloud.isMember = !!(u && !u.is_anonymous);
+    cloud.pendingEmail = u && u.is_anonymous ? (u.new_email || null) : null;  // 확인 메일을 기다리는 주소
+  }
+  const redirectUrl = () => location.origin + location.pathname;
+  const friendly = e => {
+    const m = String(e && (e.message || e)).toLowerCase();
+    if (m.includes("already") && (m.includes("registered") || m.includes("exists") || m.includes("use"))) return "이미 가입된 이메일이에요. 로그인해 주세요.";
+    if (m.includes("invalid login credentials")) return "이메일 또는 비밀번호가 맞지 않아요.";
+    if (m.includes("email not confirmed")) return "아직 이메일 확인이 안 됐어요. 메일함의 확인 링크를 눌러주세요.";
+    if (m.includes("password") && (m.includes("least") || m.includes("short") || m.includes("weak"))) return "비밀번호는 6자 이상으로 정해주세요.";
+    if (m.includes("rate limit") || m.includes("too many")) return "잠시 후 다시 시도해 주세요. (메일 발송 횟수 제한)";
+    if (m.includes("invalid") && m.includes("email")) return "이메일 주소 형식을 확인해 주세요.";
+    return "처리하지 못했어요: " + (e && e.message || e);
+  };
+  cloud.friendlyError = friendly;
+
+  // 회원가입: 지금의 임시 계정에 이메일과 비밀번호를 붙인다.
+  // 결과: "done"(바로 완료) 또는 "check-email"(확인 메일 발송, 링크를 누르면 완료)
+  cloud.signUp = async function (email, password) {
+    if (!cloud.enabled) throw new Error("서버에 연결되지 않았어요");
+    const { data, error } = await client.auth.updateUser({ email }, { emailRedirectTo: redirectUrl() });
+    if (error) throw error;
+    const u = data.user;
+    if (u && u.email === email && !u.new_email) {
+      // 이메일 확인이 꺼져 있으면 바로 붙는다 → 비밀번호 설정
+      const r = await client.auth.updateUser({ password, data: { pw_set: true } });
+      if (r.error) throw r.error;
+      const s = await client.auth.refreshSession();
+      setUser(s.data && s.data.user ? s.data.user : r.data.user);
+      return "done";
+    }
+    setUser(u);
+    return "check-email";
+  };
+
+  // 이메일 확인 링크로 돌아온 뒤, 아직 비밀번호가 없으면 정한다
+  cloud.needsPassword = function () {
+    return cloud.isMember && !(cloud._user && cloud._user.user_metadata && cloud._user.user_metadata.pw_set);
+  };
+  cloud.setPassword = async function (password) {
+    const { data, error } = await client.auth.updateUser({ password, data: { pw_set: true } });
+    if (error) throw error;
+    cloud._user = data.user;
+  };
+
+  // 로그인: 다른 계정으로 바뀌므로, 지금 기기에 있던 임시 계정의 기록은 이어지지 않는다.
+  cloud.signIn = async function (email, password) {
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    cloud._user = data.user;
+    setUser(data.user);
+  };
+
+  // 로그아웃: 로그아웃 후에는 새 임시 계정으로 다시 시작한다.
+  cloud.signOut = async function () {
+    await client.auth.signOut();
+    setUser(null);
+    cloud.enabled = false;
+    return cloud.init();
   };
 
   window.ZL_CLOUD = cloud;

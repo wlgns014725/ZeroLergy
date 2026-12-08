@@ -29,12 +29,99 @@
   // 이 기기 저장(localStorage)은 항상 하고, 서버가 연결돼 있으면 서버에도 저장한다.
   const cloud = window.ZL_CLOUD || { enabled: false, init: async () => false };
   function setSyncText() {
-    const t = cloud.enabled ? "서버에 저장돼서 앱을 다시 열어도 유지돼요." : "이 기기에만 저장돼요.";
+    const t = !cloud.enabled ? "이 기기에만 저장돼요."
+      : cloud.isMember ? "내 계정에 저장돼서 다른 기기에서 로그인해도 이어져요."
+      : "서버에 저장돼서 앱을 다시 열어도 유지돼요.";
     $("#sync-state").textContent = t;
-    $("#login-state").textContent = cloud.enabled
-      ? "지금은 로그인 없이 임시 계정으로 서버에 저장되고 있어요. 로그인을 붙이면 이 기록을 그대로 이어서 쓸 수 있어요."
-      : "지금은 알레르기 설정과 기록이 이 기기에 저장돼요.";
+    renderAccount();
   }
+
+  // ---------- 회원가입 / 로그인 ----------
+  let authMode = "signup";
+  function renderAccount() {
+    const member = cloud.enabled && cloud.isMember;
+    $("#login-label").textContent = member ? "내 계정" : "로그인";
+    $("#login-title").textContent = member ? "내 계정" : "로그인 / 회원가입";
+    $("#auth-form").hidden = !cloud.enabled || member || !!cloud.pendingEmail;
+    $("#pw-form").hidden = !(member && cloud.needsPassword && cloud.needsPassword());
+    $("#account-box").hidden = !member;
+    let msg;
+    if (!cloud.enabled) msg = "서버에 연결되지 않아 지금은 로그인할 수 없어요. 알레르기 설정과 기록은 이 기기에 저장돼요.";
+    else if (member) msg = `${cloud.email} 계정으로 로그인돼 있어요. 알레르기 설정과 기록이 계정에 저장돼요.`;
+    else if (cloud.pendingEmail) msg = `${cloud.pendingEmail}(으)로 확인 메일을 보냈어요. 메일의 링크를 누르면 가입이 끝나요. (스팸함도 확인해 주세요)`;
+    else msg = "가입하면 다른 기기에서도 내 알레르기 설정과 기록을 그대로 볼 수 있어요.";
+    $("#login-state").textContent = msg;
+    $("#login-offline").hidden = !( !cloud.enabled || (cloud.pendingEmail && !member) );
+  }
+  function setAuthMode(m) {
+    authMode = m;
+    $("#tab-signup").classList.toggle("on", m === "signup");
+    $("#tab-signin").classList.toggle("on", m === "signin");
+    $("#tab-signup").setAttribute("aria-selected", m === "signup");
+    $("#tab-signin").setAttribute("aria-selected", m === "signin");
+    $("#auth-submit").textContent = m === "signup" ? "가입하기" : "로그인";
+    $("#auth-pw").setAttribute("autocomplete", m === "signup" ? "new-password" : "current-password");
+    $("#auth-note").textContent = m === "signup"
+      ? "지금까지 저장한 알레르기 설정과 기록이 가입한 계정으로 그대로 이어져요."
+      : "로그인하면 그 계정에 저장된 알레르기 설정을 불러와요. 이 기기에서 가입 전에 저장한 기록은 이어지지 않아요.";
+    authMsg("");
+  }
+  function authMsg(t, ok) { const m = $("#auth-msg"); m.textContent = t; m.classList.toggle("ok", !!ok); }
+  $("#tab-signup").addEventListener("click", () => setAuthMode("signup"));
+  $("#tab-signin").addEventListener("click", () => setAuthMode("signin"));
+
+  // 로그인·회원가입 직후 알레르기 설정 맞추기: 계정에 있으면 그것을, 없으면 이 기기 값을 올린다
+  async function syncAllergiesAfterAuth() {
+    const remote = await cloud.loadAllergies();
+    if (remote) { store.allergies = remote; }
+    else if (localStorage.getItem("zl_allergies")) { await cloud.saveAllergies(store.allergies); }
+    renderMyChips();
+  }
+
+  $("#auth-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const email = $("#auth-email").value.trim(), pw = $("#auth-pw").value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg("이메일 주소 형식을 확인해 주세요.");
+    if (pw.length < 6) return authMsg("비밀번호는 6자 이상으로 정해주세요.");
+    const btn = $("#auth-submit"); btn.disabled = true; authMsg("처리 중이에요…", true);
+    try {
+      if (authMode === "signup") {
+        const r = await cloud.signUp(email, pw);
+        if (r === "done") { toast("가입했어요. 기록이 계정에 저장돼요"); $("#sheet-login").hidden = true; }
+      } else {
+        await cloud.signIn(email, pw);
+        await syncAllergiesAfterAuth();
+        localStorage.removeItem("zl_history");   // 이 기기의 임시 기록 목록은 새 계정과 섞지 않음
+        toast("로그인했어요");
+        $("#sheet-login").hidden = true;
+      }
+      $("#auth-pw").value = "";
+      setSyncText();
+    } catch (err) {
+      console.warn("[ZeroLergy] 인증 실패", err);
+      authMsg(cloud.friendlyError(err));
+    } finally { btn.disabled = false; }
+  });
+
+  $("#pw-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const pw = $("#pw-new").value;
+    if (pw.length < 6) { $("#pw-msg").textContent = "비밀번호는 6자 이상으로 정해주세요."; return; }
+    try { await cloud.setPassword(pw); $("#pw-new").value = ""; toast("비밀번호를 저장했어요"); setSyncText(); }
+    catch (err) { $("#pw-msg").textContent = cloud.friendlyError(err); }
+  });
+
+  $("#btn-signout").addEventListener("click", async () => {
+    if (!confirm("로그아웃할까요? 이 기기에 저장된 알레르기 설정도 지워져요. (계정에는 그대로 남아 있어요)")) return;
+    await cloud.signOut();
+    localStorage.removeItem("zl_allergies");
+    localStorage.removeItem("zl_history");
+    renderMyChips();
+    setSyncText();
+    $("#sheet-login").hidden = true;
+    toast("로그아웃했어요");
+    openAllergy();
+  });
   async function cloudSafe(task, failMsg) {
     if (!cloud.enabled) return false;
     try { await task(); return true; }
@@ -115,7 +202,7 @@
   });
   $("#btn-edit-allergy").addEventListener("click", openAllergy);
   document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => { b.closest(".modal").hidden = true; }));
-  $("#btn-login").addEventListener("click", () => { $("#sheet-login").hidden = false; });
+  $("#btn-login").addEventListener("click", () => { renderAccount(); $("#sheet-login").hidden = false; });
 
   // ---------- 스캔 방식 ----------
   function setMode(m) {
@@ -469,6 +556,12 @@
   setMode("photo");
   startCamera();
   startSync().then(() => {
+    // 확인 메일 링크로 돌아왔는데 아직 비밀번호가 없으면 바로 정하게 함
+    if (cloud.enabled && cloud.needsPassword && cloud.needsPassword()) {
+      renderAccount(); $("#sheet-login").hidden = false;
+      toast("이메일 확인이 끝났어요. 비밀번호를 정해주세요");
+      return;
+    }
     // 서버에도 이 기기에도 설정이 없으면 처음 한 번 선택 창을 띄움
     if (!localStorage.getItem("zl_allergies")) openAllergy();
   });
