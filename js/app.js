@@ -474,6 +474,43 @@
       fromTable: true
     };
   }
+  // ---------- 식약처 회수·판매중지 (data/recall.json, scripts/build_recall_web.py 로 생성) ----------
+  // 바코드나 품목보고번호가 정확히 같을 때만 안내한다 (이름만 비슷한 제품에는 경고하지 않음).
+  const EMPTY_RECALL = { items: [], byBarcode: {}, byReport: {} };
+  let recallData = null, recallLoading = null;
+  function loadRecall() {
+    if (recallData) return Promise.resolve(recallData);
+    if (!recallLoading) {
+      recallLoading = fetch("data/recall.json", { cache: "no-cache" })
+        .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .then(d => { recallData = d; return d; })
+        .catch(e => { console.warn("[ZeroLergy] 회수 정보 불러오기 실패", e); recallLoading = null; return EMPTY_RECALL; });
+    }
+    return recallLoading;
+  }
+  function recallsFor(p) {
+    const d = recallData;
+    if (!d || p.ocr) return [];
+    const idx = new Set([...(d.byBarcode[p.barcode] || []), ...(d.byReport[String(p.id || "").replace(/\D/g, "")] || [])]);
+    return [...idx].map(i => d.items[i]);
+  }
+  function recallHtml(list) {
+    if (!list.length) return "";
+    return list.map(x => `
+      <section class="recall" role="alert">
+        <div class="recall-head">회수·판매중지 제품${x.grade ? ` · ${esc(x.grade)}` : ""}</div>
+        <p><b>${esc(x.reason || "회수 사유 미기재")}</b></p>
+        <dl>
+          ${x.mfg ? `<dt>해당 제품</dt><dd>${esc(x.mfg)}${x.unit ? ` · ${esc(x.unit)}` : ""}</dd>` : ""}
+          ${x.expiry ? `<dt>소비기한</dt><dd>${esc(x.expiry)}</dd>` : ""}
+          ${x.method ? `<dt>회수 방법</dt><dd>${esc(x.method)}</dd>` : ""}
+          <dt>공고일</dt><dd>${esc(x.date)} · ${esc(x.company)}</dd>
+        </dl>
+        <small>가지고 있는 제품의 제조일자·소비기한이 위와 같은지 포장지에서 확인하세요. 해당하면 먹지 말고 구입처에 반품하세요. · 출처: 식품의약품안전처 회수·판매중지 공고</small>
+      </section>`).join("");
+  }
+  loadRecall().then(() => { if (current && $("#screen-result").classList.contains("active")) renderResult(current); });
+
   // 바코드는 13자리(EAN-13)가 기본. UPC-A(12자리)는 앞에 0을 붙인 13자리로도 찾아본다.
   let lookingUp = false;
   async function lookupBarcode(code) {
@@ -482,7 +519,7 @@
     const tries = digits.length === 12 ? [digits, "0" + digits] : [digits];
     for (const d of tries) {
       const p = byBarcode.get(d);
-      if (p) return openResult(p, "바코드로 인식");
+      if (p) return openResult({ ...p, barcode: d }, "바코드로 인식");
     }
     if (lookingUp) return;
     lookingUp = true;
@@ -490,6 +527,13 @@
       for (const d of tries) {
         const p = await findBarcode(d);
         if (p) return openResult(p, "바코드로 인식");
+      }
+      // 제품 표에는 없지만 회수 목록에 있는 바코드면 회수 정보로 결과 화면을 연다
+      const rc = await loadRecall();
+      for (const d of tries) {
+        const hit = (rc.byBarcode[d] || []).map(i => rc.items[i])[0];
+        if (hit) return openResult({ id: hit.report_no, n: hit.name, m: hit.company, k: hit.type, a: "", r: "",
+          img: hit.img[0], barcode: d, fromTable: true, srcText: rc.source }, "바코드로 인식");
       }
       toast(`바코드 ${digits}는 아직 데이터에 없어요. 제품명으로 검색하거나 표시면을 찍어주세요.`);
     } catch (e) {
@@ -763,6 +807,7 @@
         ${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.n)} 제품 사진" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph'}))">` : '<span class="ph"></span>'}
         <div><h1>${esc(p.n)}</h1>${p.sizeName ? `<div class="sub">${esc(p.sizeName)}</div>` : ""}<div class="sub">${p.ocr ? esc(p.k) : `${esc(maker)}${p.k ? ` · ${esc(p.k)}` : ""}`}</div><div class="sub" style="font-size:12px;color:var(--muted)">${esc(currentHow)}${p.ocr ? "" : p.fromTable ? " · 공공데이터" : " · HACCP 데이터"}</div></div>
       </section>
+      ${recallHtml(recallsFor(p))}
       <section class="verdict ${VCLASS[res.status]}"><div class="head">${ICON[res.status]}<span>${esc(res.status)}</span></div><p>${msg}</p></section>
       ${rows ? `<section class="card rows">${rows}</section>` : ""}
       ${ocrNote}${callout}${cta}
