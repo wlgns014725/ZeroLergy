@@ -186,3 +186,32 @@ mark.weak{background:var(--warn-bg);color:var(--warn-ink)}
 .c-table th{background:var(--bg);color:var(--ink-2);white-space:nowrap;font-weight:700;width:44px}
 .c-table td{color:var(--ink-2)}
 .consent-refuse{margin:4px 0 2px;font-size:12px;color:var(--muted);line-height:1.5}
+/* 제품 등록 요청 */
+.req-form{display:flex;flex-direction:column;gap:12px}
+.req-intro{margin:0;font-size:14px;line-height:1.5;color:var(--ink)}
+.req-photos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.req-shot{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;text-align:center}
+.req-shot .req-ph{width:100%;aspect-ratio:1;border:1.5px dashed #B9C6BF;border-radius:12px;background:#F4F7F5 center/cover no-repeat;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:26px}
+.req-shot .req-ph::after{content:"+"}
+.req-shot.has .req-ph{border-style:solid;border-color:var(--green)}
+.req-shot.has .req-ph::after{content:""}
+.req-shot b{font-size:13px;margin-top:4px}
+.req-shot small{font-size:11px;color:var(--muted)}
+.req-shot.missing .req-ph{border-color:var(--danger)}
+.req-fields{display:flex;flex-direction:column}
+.req-fields label{font-size:13px;font-weight:700;margin:12px 0 6px}
+.req-fields label:first-child{margin-top:0}
+.req-fields label small{font-weight:400;color:var(--muted)}
+.req-fields input,.req-fields select,.req-fields textarea{height:44px;border:1px solid #C9D3CE;border-radius:12px;padding:0 12px;font:15px inherit;font-family:inherit;color:var(--ink);background:#fff;box-sizing:border-box;width:100%}
+.req-fields textarea{height:auto;padding:10px 12px;resize:vertical}
+.req-fields .bad{border-color:var(--danger)}
+.req-list{list-style:none;margin:6px 0 0;padding:0}
+.req-list li{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.req-list li:first-child{border-top:none}
+.req-list small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.req-list .badge{flex:none;align-self:center}
+.nf-actions{flex-direction:column}
+.nf-actions .btn{flex:none;width:100%}
+.card.cta.req{margin-top:0}
+.b-ok{background:#E3F4EC;color:var(--green)}
+.link-btn{display:block;margin:10px auto 0;border:none;background:none;color:var(--muted);font:13px inherit;font-family:inherit;text-decoration:underline;cursor:pointer;padding:6px}

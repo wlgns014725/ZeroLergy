@@ -7,7 +7,7 @@
 <title>ZeroLergy</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261215b">
+<link rel="stylesheet" href="css/style.css?v=20261215c">
 </head>
 <body>
 <div id="app">
@@ -125,6 +125,57 @@
     <footer class="result-foot">
       <button class="btn ghost" id="btn-ocr-retake">다시 찍기</button>
       <button class="btn primary" id="btn-ocr-judge" disabled>이 내용으로 판정</button>
+    </footer>
+  </section>
+
+  <!-- 5. 제품 등록 요청 -->
+  <section id="screen-request" class="screen light" aria-label="제품 등록 요청">
+    <header class="bar">
+      <button class="icon-btn" data-back aria-label="뒤로">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <span class="bar-title">제품 등록 요청</span>
+      <span style="width:44px"></span>
+    </header>
+    <main class="result-body req-body">
+      <form id="req-form" class="req-form" novalidate>
+        <p class="req-intro" id="req-intro">포장지 사진을 보내주시면 확인 후 원재료·알레르기 정보를 등록해 드려요.</p>
+        <div class="card">
+          <div class="sec-label">포장지 사진</div>
+          <div class="req-photos">
+            <label class="req-shot" data-tag="front"><input type="file" accept="image/*" hidden><span class="req-ph"></span><b>앞면</b><small>필수 · 제품명이 보이게</small></label>
+            <label class="req-shot" data-tag="label"><input type="file" accept="image/*" hidden><span class="req-ph"></span><b>표시면</b><small>필수 · 원재료·알레르기</small></label>
+            <label class="req-shot" data-tag="barcode"><input type="file" accept="image/*" hidden><span class="req-ph"></span><b>바코드</b><small>선택</small></label>
+          </div>
+          <p class="ocr-tip">표시면은 글자가 흐리지 않게, 원재료명부터 알레르기 표시까지 한 장에 나오게 찍어주세요.</p>
+        </div>
+        <div class="card req-fields">
+          <label for="req-barcode">바코드 번호</label>
+          <input id="req-barcode" inputmode="numeric" maxlength="14" placeholder="예: 8801069421292">
+          <label for="req-name">제품명 <small>필수</small></label>
+          <input id="req-name" maxlength="100" placeholder="포장지에 적힌 이름 그대로" required>
+          <label for="req-company">제조사 <small>선택</small></label>
+          <input id="req-company" maxlength="100" placeholder="예: 남양유업">
+          <label for="req-report">품목보고번호 <small>선택 · 포장지 숫자</small></label>
+          <input id="req-report" inputmode="numeric" maxlength="20" placeholder="예: 19790257001302">
+          <label for="req-kind">요청 종류</label>
+          <select id="req-kind">
+            <option>새 제품</option>
+            <option>원재료 정보 없음</option>
+            <option>정보가 달라요</option>
+          </select>
+          <label for="req-memo">더 알려주실 내용 <small>선택</small></label>
+          <textarea id="req-memo" rows="3" maxlength="500" placeholder="예: 용량 220g, 2026년 리뉴얼 제품"></textarea>
+        </div>
+        <p class="fine">사진은 제품 정보 등록에만 쓰고, 비공개 보관함에 저장돼요. 얼굴·영수증 등 개인정보가 찍히지 않게 해주세요. 등록 전까지는 앱 판정에 반영되지 않아요.</p>
+        <section class="card" id="req-mine" hidden>
+          <div class="sec-label">내가 보낸 요청</div>
+          <ul id="req-list" class="req-list"></ul>
+        </section>
+      </form>
+    </main>
+    <footer class="result-foot">
+      <button class="btn primary" id="btn-req-send" form="req-form" type="submit">요청 보내기</button>
     </footer>
   </section>
 
@@ -263,16 +314,28 @@
     </div>
   </div>
 
+  <div id="sheet-notfound" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="nf-title">
+      <h2 id="nf-title">아직 없는 제품이에요</h2>
+      <p class="modal-sub" id="nf-sub"></p>
+      <div class="modal-actions nf-actions">
+        <button class="btn primary" id="btn-nf-request">제품 등록 요청</button>
+        <button class="btn ghost" id="btn-nf-photo">표시면 찍어서 확인</button>
+        <button class="btn ghost" data-close>닫기</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 <script src="js/config.js"></script>
-<script src="js/cloud.js"></script>
+<script src="js/cloud.js?v=20261215c"></script>
 <script src="data/rules.js"></script>
 <script src="data/products.js"></script>
 <script src="js/engine.js"></script>
-<script src="js/app.js?v=20261215b"></script>
+<script src="js/app.js?v=20261215c"></script>
 </body>
 </html>

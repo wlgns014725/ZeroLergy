@@ -535,7 +535,7 @@
         if (hit) return openResult({ id: hit.report_no, n: hit.name, m: hit.company, k: hit.type, a: "", r: "",
           img: hit.img[0], barcode: d, fromTable: true, srcText: rc.source }, "바코드로 인식");
       }
-      toast(`바코드 ${digits}는 아직 데이터에 없어요. 제품명으로 검색하거나 표시면을 찍어주세요.`);
+      openNotFound(digits);
     } catch (e) {
       console.warn("[ZeroLergy] 바코드 표 불러오기 실패", e);
       toast("바코드 정보를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.");
@@ -717,6 +717,13 @@
     lastResults = hits.slice(0, 50);
     $("#search-summary").textContent = hits.length ? `검색 결과 ${hits.length.toLocaleString()}개${hits.length > 50 ? " · 상위 50개 표시" : ""}` : "검색 결과가 없어요. 다른 이름으로 찾아보세요.";
     const sel = store.allergies;
+    if (!hits.length) {
+      list.innerHTML = `<li class="card cta req"><b>찾는 제품이 없나요?</b>
+        <span>포장지 사진을 보내주시면 확인 후 등록해 드려요.</span>
+        <button class="btn dark" id="btn-search-request">제품 등록 요청</button></li>`;
+      $("#btn-search-request").addEventListener("click", () => openRequest({ name: $("#search-input").value.trim() }));
+      return;
+    }
     list.innerHTML = lastResults.map((p, i) => {
       const st = analyze(p.a, p.r, sel).status;
       return `<li><button class="item" data-i="${i}">
@@ -790,6 +797,11 @@
       : p.ended
         ? `<div class="callout">이 바코드는 공공데이터에 <b>생산 종료(또는 폐업)</b>로 등록된 제품이에요${/^\d{8}$/.test(p.ended) ? ` (${p.ended.slice(0, 4)}.${p.ended.slice(4, 6)}.${p.ended.slice(6)})` : ""}. 지금 포장지와 원재료가 다를 수 있어요.</div>` : "";
 
+    const noRaw = p.fromTable && !p.r && !p.ocr;
+    const reqCta = noRaw
+      ? `<div class="card cta"><b>원재료 정보를 등록해 드릴게요</b>
+         <span>포장지 앞면과 원재료·알레르기 표시면 사진을 보내주시면 확인 후 등록해 드려요.</span>
+         <button class="btn dark" id="btn-cta-request">원재료 등록 요청</button></div>` : "";
     const cta = res.status === "확인 필요" && !p.ocr
       ? `<div class="card cta"><b>포장지로 직접 확인해 보세요</b>
          <span>포장지의 원재료·알레르기 표시면을 찍으면 사진에서 글자를 읽어 다시 판정해요.</span>
@@ -810,17 +822,138 @@
       ${recallHtml(recallsFor(p))}
       <section class="verdict ${VCLASS[res.status]}"><div class="head">${ICON[res.status]}<span>${esc(res.status)}</span></div><p>${msg}</p></section>
       ${rows ? `<section class="card rows">${rows}</section>` : ""}
-      ${ocrNote}${callout}${cta}
+      ${ocrNote}${callout}${reqCta}${cta}
       <section class="card">
         <div class="sec-label">${p.ocr ? "사진에서 읽은 글자" : "원재료명"}</div>
         <p class="raw" style="white-space:pre-line">${highlight(p.r || "정보 없음", strongW, weakW)}</p>
         <div class="sec-label">알레르기 표시${p.ocr ? " (읽은 글자 중 해당 문장)" : ""}</div>
         <p class="raw" style="white-space:pre-line">${esc(p.a || (p.ocr ? "찾지 못함" : "정보 없음"))}</p>
         <p class="source">${esc(source)}</p>
+        ${p.ocr || noRaw ? "" : '<button type="button" class="link-btn" id="btn-wrong-info">포장지와 정보가 달라요 · 수정 요청</button>'}
       </section>
       <p class="fine">‘표시상 해당 없음’은 안전하다는 뜻이 아니에요. 제조시설 혼입이나 표시 변경이 있을 수 있으니 최종 확인은 포장지로 해주세요.</p>`;
     const c = $("#btn-cta-photo");
     if (c) c.addEventListener("click", () => { goHome(); setMode("photo"); });
+    const fromProduct = kind => openRequest({ barcode: p.barcode || "", name: p.n, company: makerName(p.m),
+      report: /^\d{6,20}$/.test(p.id || "") ? p.id : "", kind });
+    const r1 = $("#btn-cta-request"), r2 = $("#btn-wrong-info");
+    if (r1) r1.addEventListener("click", () => fromProduct("원재료 정보 없음"));
+    if (r2) r2.addEventListener("click", () => fromProduct("정보가 달라요"));
+  }
+
+  // ---------- 제품 등록 요청 ----------
+  // 바코드를 못 찾았을 때 안내
+  let nfBarcode = "";
+  function openNotFound(digits) {
+    nfBarcode = digits;
+    $("#nf-sub").innerHTML = `바코드 <b>${esc(digits)}</b>는 아직 데이터에 없어요. 포장지 사진을 보내주시면 확인 후 등록해 드려요. 지금 바로 확인하려면 원재료·알레르기 표시면을 찍어주세요.`;
+    $("#sheet-notfound").hidden = false;
+  }
+  $("#btn-nf-request").addEventListener("click", () => { $("#sheet-notfound").hidden = true; openRequest({ barcode: nfBarcode }); });
+  $("#btn-nf-photo").addEventListener("click", () => { $("#sheet-notfound").hidden = true; goHome(); setMode("photo"); });
+
+  const reqPhotos = {};   // tag → Blob (줄인 JPEG)
+  const REQ_STATUS = { "접수": "b-none", "검토 중": "b-warn", "등록 완료": "b-ok", "반려": "b-danger" };
+  function openRequest(pre = {}) {
+    $("#req-form").reset();
+    for (const k of Object.keys(reqPhotos)) delete reqPhotos[k];
+    document.querySelectorAll(".req-shot").forEach(l => { l.classList.remove("has", "missing"); l.querySelector(".req-ph").style.backgroundImage = ""; });
+    document.querySelectorAll(".req-fields .bad").forEach(i => i.classList.remove("bad"));
+    $("#req-barcode").value = pre.barcode || "";
+    $("#req-name").value = pre.name || "";
+    $("#req-company").value = pre.company || "";
+    $("#req-report").value = pre.report || "";
+    $("#req-kind").value = pre.kind || "새 제품";
+    $("#req-intro").textContent = pre.kind === "원재료 정보 없음"
+      ? "이 제품은 원재료 정보가 아직 없어요. 포장지 사진을 보내주시면 확인 후 등록해 드려요."
+      : pre.kind === "정보가 달라요"
+        ? "포장지와 다른 부분을 알려주세요. 지금 포장지 사진을 함께 보내주시면 확인 후 고쳐드려요."
+        : "포장지 사진을 보내주시면 확인 후 원재료·알레르기 정보를 등록해 드려요.";
+    show("screen-request");
+    $("#screen-request .result-body").scrollTop = 0;
+    loadMyRequests();
+  }
+
+  // 사진을 긴 변 1600px JPEG 로 줄인다 (보관함 한도 5MB, 업로드 시간 단축)
+  async function shrinkPhoto(file, max = 1600) {
+    let img;
+    try { img = await createImageBitmap(file); }
+    catch {
+      img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); });
+    }
+    const w = img.width, h = img.height, k = Math.min(1, max / Math.max(w, h));
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.85));
+  }
+  document.querySelectorAll(".req-shot input").forEach(inp => inp.addEventListener("change", async () => {
+    const file = inp.files && inp.files[0];
+    const box = inp.closest(".req-shot");
+    if (!file) return;
+    try {
+      const blob = await shrinkPhoto(file);
+      reqPhotos[box.dataset.tag] = blob;
+      box.querySelector(".req-ph").style.backgroundImage = `url(${URL.createObjectURL(blob)})`;
+      box.classList.add("has"); box.classList.remove("missing");
+    } catch {
+      toast("사진을 열지 못했어요. 다른 사진으로 다시 골라주세요.");
+    }
+    inp.value = "";
+  }));
+
+  let sendingReq = false;
+  $("#req-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (sendingReq) return;
+    const val = id => $(id).value.trim();
+    const bc = val("#req-barcode").replace(/\D/g, ""), rpt = val("#req-report").replace(/\D/g, "");
+    const bad = [];
+    document.querySelectorAll(".req-fields .bad").forEach(i => i.classList.remove("bad"));
+    if (!val("#req-name")) { $("#req-name").classList.add("bad"); bad.push("제품명"); }
+    if (bc && !/^\d{8,14}$/.test(bc)) { $("#req-barcode").classList.add("bad"); bad.push("바코드 번호(8~14자리)"); }
+    if (rpt && !/^\d{6,20}$/.test(rpt)) { $("#req-report").classList.add("bad"); bad.push("품목보고번호"); }
+    for (const tag of ["front", "label"]) {
+      if (!reqPhotos[tag]) { document.querySelector(`.req-shot[data-tag="${tag}"]`).classList.add("missing"); bad.push(tag === "front" ? "앞면 사진" : "표시면 사진"); }
+    }
+    if (bad.length) return toast(`${bad.join(", ")}을(를) 확인해 주세요.`);
+    if (!cloud.enabled) return toast("서버에 연결되지 않아 지금은 요청을 보낼 수 없어요. 인터넷 연결을 확인해 주세요.");
+    sendingReq = true;
+    const btn = $("#btn-req-send");
+    btn.disabled = true; btn.textContent = "보내는 중…";
+    try {
+      await cloud.submitRequest({
+        barcode: bc || null, product_name: val("#req-name"), company: val("#req-company") || null,
+        report_no: rpt || null, kind: $("#req-kind").value, memo: val("#req-memo") || null
+      }, Object.entries(reqPhotos).map(([tag, blob]) => ({ tag, blob })));
+      toast("요청을 보냈어요. 확인 후 등록되면 ‘내가 보낸 요청’에 표시돼요.");
+      openRequest();
+      $("#req-mine").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      console.warn("[ZeroLergy] 등록 요청 실패", err);
+      const m = String(err && (err.message || err.code) || "");
+      toast(/요청 수를 넘었/.test(m) ? "오늘은 요청을 더 보낼 수 없어요. 내일 다시 보내주세요."
+        : /PGRST205|42P01|Bucket not found|does not exist|schema cache/i.test(m) ? "등록 요청 기능을 준비하고 있어요. 잠시 후 다시 시도해 주세요."
+        : "요청을 보내지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.");
+    } finally {
+      sendingReq = false;
+      btn.disabled = false; btn.textContent = "요청 보내기";
+    }
+  });
+
+  async function loadMyRequests() {
+    const box = $("#req-mine");
+    box.hidden = true;
+    if (!cloud.enabled) return;
+    try {
+      const rows = await cloud.listRequests();
+      if (!rows.length) return;
+      $("#req-list").innerHTML = rows.map(r => `<li><div><b>${esc(r.product_name)}</b>
+        <small>${esc(r.kind)}${r.barcode ? ` · ${esc(r.barcode)}` : ""} · ${esc(r.created_at.slice(0, 10))}</small>
+        ${r.admin_note ? `<small>${esc(r.admin_note)}</small>` : ""}</div>
+        <span class="badge ${REQ_STATUS[r.status] || "b-none"}">${esc(r.status)}</span></li>`).join("");
+      box.hidden = false;
+    } catch (e) { console.warn("[ZeroLergy] 요청 목록 불러오기 실패", e); }
   }
   $("#btn-rescan").addEventListener("click", goHome);
   $("#btn-save").addEventListener("click", async () => {
