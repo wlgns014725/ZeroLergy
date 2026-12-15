@@ -369,25 +369,135 @@
       video.srcObject = s;
       cameraOn = true;
       if ("BarcodeDetector" in window) {
-        try { detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] }); } catch { detector = null; }
+        try {
+          const ok = await window.BarcodeDetector.getSupportedFormats();
+          if (ok.includes("ean_13")) detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"].filter(f => ok.includes(f)) });
+        } catch { detector = null; }
       }
-      setInterval(autoDetect, 500);
+      // 아이폰(사파리·카카오톡 등)처럼 내장 인식기가 없으면 ZXing 으로 읽는다
+      if (!detector) loadZxing().catch(e => console.warn("[ZeroLergy] ZXing 불러오기 실패", e));
+      setInterval(autoDetect, 400);
     } catch { cameraOn = false; }
   }
+
+  // ---------- ZXing (내장 바코드 인식기가 없는 브라우저용) ----------
+  let zx = null, zxLoading = null;
+  const ZXING_SRC = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js";
+  function loadZxing() {
+    if (zx) return Promise.resolve(zx);
+    if (!zxLoading) {
+      zxLoading = new Promise((ok, fail) => {
+        const s = document.createElement("script");
+        s.src = ZXING_SRC; s.onload = ok; s.onerror = () => fail(new Error("script load failed"));
+        document.head.append(s);
+      }).then(() => {
+        const Z = window.ZXing;
+        const reader = new Z.MultiFormatReader();
+        const F = Z.BarcodeFormat;
+        reader.setHints(new Map([
+          [Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128]],
+          [Z.DecodeHintType.TRY_HARDER, true]
+        ]));
+        zx = { Z, reader };
+        return zx;
+      }).catch(e => { zxLoading = null; throw e; });
+    }
+    return zxLoading;
+  }
+  const zxCanvas = document.createElement("canvas");
+  const zxCtx = zxCanvas.getContext("2d", { willReadFrequently: true });
+  // 영상 가운데를 잘라 흑백으로 바꾼 뒤 읽는다.
+  // 가로 바코드: 가로로 넓은 영역 / 세로로 든 바코드: 세로로 긴 영역을 90도 돌려서 한 번 더.
+  function zxGrab(sx, sy, sw, sh) {
+    const s = Math.min(1, 1280 / Math.max(sw, sh));
+    const w = Math.round(sw * s), h = Math.round(sh * s);
+    zxCanvas.width = w; zxCanvas.height = h;
+    zxCtx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+    const px = zxCtx.getImageData(0, 0, w, h).data;
+    const lum = new Uint8ClampedArray(w * h);
+    for (let i = 0, j = 0; i < lum.length; i++, j += 4) lum[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+    return { lum, w, h };
+  }
+  function zxingDecode() {
+    const { Z, reader } = zx;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return null;
+    const tryRead = (data, ww, hh) => {
+      try {
+        return reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(data, ww, hh)))).getText();
+      } catch { return null; }
+    };
+    const a = zxGrab(vw * 0.05, vh * 0.2, vw * 0.9, vh * 0.6);
+    const hit = tryRead(a.lum, a.w, a.h);
+    if (hit) return hit;
+    const b = zxGrab(vw * 0.2, vh * 0.05, vw * 0.6, vh * 0.9);
+    const rot = new Uint8ClampedArray(b.w * b.h);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) rot[x * b.h + (b.h - 1 - y)] = b.lum[y * b.w + x];
+    return tryRead(rot, b.h, b.w);
+  }
+
   async function detectOnce() {
-    if (!detector || !cameraOn || video.readyState < 2) return null;
-    try { const r = await detector.detect(video); return r.length ? r[0].rawValue : null; } catch { return null; }
+    if (!cameraOn || video.readyState < 2) return null;
+    if (detector) {
+      try { const r = await detector.detect(video); return r.length ? r[0].rawValue : null; } catch { return null; }
+    }
+    if (zx) return zxingDecode();
+    return null;
   }
   async function autoDetect() {
     if (mode !== "barcode" || !$("#screen-home").classList.contains("active")) return;
     const code = await detectOnce();
     if (code && code !== lastCode) { lastCode = code; lookupBarcode(code); setTimeout(() => { lastCode = ""; }, 4000); }
   }
-  function lookupBarcode(code) {
+  // ---------- 바코드 표 (data/bc/끝두자리.json, scripts/build_barcode_web.py 로 생성) ----------
+  // 23만 개를 한 번에 받지 않고, 찍은 바코드 끝 두 자리에 해당하는 파일 하나만 받는다.
+  const bcShards = new Map();
+  let bcMeta = null;
+  function loadShard(key) {
+    if (!bcShards.has(key)) {
+      const p = fetch(`data/bc/${key}.json`).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+      p.catch(() => bcShards.delete(key));   // 실패하면 다음에 다시 시도
+      bcShards.set(key, p);
+    }
+    return bcShards.get(key);
+  }
+  async function findBarcode(digits) {
+    if (!bcMeta) bcMeta = fetch("data/bc/meta.json").then(r => r.json()).catch(() => ({ sources: {} }));
+    const [shard, meta] = await Promise.all([loadShard(digits.slice(-2)), bcMeta]);
+    const rec = shard[digits];
+    if (!rec) return null;
+    const names = meta.sources || {};
+    return {
+      id: rec.id, n: rec.n, m: rec.m, k: rec.k, a: rec.a || "", r: rec.r || "", img: rec.img,
+      sizeName: rec.ns, ended: rec.end, barcode: digits,
+      srcText: (rec.s || "").split("+").map(s => names[s] || s).join(" · "),
+      fromTable: true
+    };
+  }
+  // 바코드는 13자리(EAN-13)가 기본. UPC-A(12자리)는 앞에 0을 붙인 13자리로도 찾아본다.
+  let lookingUp = false;
+  async function lookupBarcode(code) {
     const digits = String(code).replace(/\D/g, "");
-    const p = digits.length >= 8 ? byBarcode.get(digits) : null;
-    if (p) openResult(p, "바코드로 인식");
-    else toast(`바코드 ${code}는 아직 데이터에 없어요. 제품명으로 검색해 보세요.`);
+    if (digits.length < 8) return toast("바코드 번호가 너무 짧아요. 8자리 이상 입력해 주세요.");
+    const tries = digits.length === 12 ? [digits, "0" + digits] : [digits];
+    for (const d of tries) {
+      const p = byBarcode.get(d);
+      if (p) return openResult(p, "바코드로 인식");
+    }
+    if (lookingUp) return;
+    lookingUp = true;
+    try {
+      for (const d of tries) {
+        const p = await findBarcode(d);
+        if (p) return openResult(p, "바코드로 인식");
+      }
+      toast(`바코드 ${digits}는 아직 데이터에 없어요. 제품명으로 검색하거나 표시면을 찍어주세요.`);
+    } catch (e) {
+      console.warn("[ZeroLergy] 바코드 표 불러오기 실패", e);
+      toast("바코드 정보를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.");
+    } finally {
+      lookingUp = false;
+    }
   }
   $("#barcode-form").addEventListener("submit", e => {
     e.preventDefault();
@@ -399,7 +509,11 @@
     if (mode === "barcode") {
       const code = await detectOnce();
       if (code) return lookupBarcode(code);
-      toast(detector ? "바코드를 찾지 못했어요. 번호를 직접 입력해도 돼요." : "이 브라우저는 바코드 자동 인식을 지원하지 않아요. 번호를 입력해 주세요.");
+      toast(detector || zx ? "바코드를 찾지 못했어요. 바코드를 틀 안에 크게 맞추거나 번호를 입력해 주세요."
+        : zxLoading ? "바코드 인식기를 준비하고 있어요. 잠시 후 다시 눌러주세요."
+        : !cameraOn ? "카메라를 쓸 수 없어요. 카메라 권한을 확인하거나 번호를 입력해 주세요."
+        : "바코드 인식기를 불러오지 못했어요. 인터넷 연결을 확인하거나 번호를 입력해 주세요.");
+      if (!detector && !zx && !zxLoading && cameraOn) loadZxing().catch(() => {});
       $("#barcode-input").focus();
     } else if (cameraOn && video.readyState >= 2) {
       if (imageCapture) {
@@ -602,6 +716,10 @@
 
     let msg;
     if (!sel.length) msg = "내 알레르기를 먼저 설정해 주세요. 설정한 항목으로 판정해요.";
+    else if (p.fromTable && !p.r && res.status !== "위험")
+      msg = "제품은 찾았지만 <b>원재료 정보가 아직 없어요.</b> 포장지를 확인하거나 원재료 표시면을 찍어주세요.";
+    else if (p.fromTable && !p.a && res.status === "확인 필요" && !Object.values(per).some(v => v.words.length))
+      msg = "이 제품은 공공데이터에 <b>알레르기 표시가 없어</b> 원재료로만 확인했어요. 원재료에서 확실한 표현은 찾지 못했지만, 포장지 표시를 꼭 확인해 주세요.";
     else if (res.status === "위험") msg = `내 알레르기 중 <b>${esc(danger.join(", "))}</b>${iga(danger[danger.length - 1])} 발견됐어요.`;
     else if (res.status === "확인 필요" && p.ocr && res.labelUnknown && !Object.values(per).some(v => v.words.length))
       msg = "사진에서 알레르기 표시 문구를 찾지 못했어요. 표시면 전체가 나오게 다시 찍거나 포장지를 직접 확인해 주세요.";
@@ -624,7 +742,9 @@
     const callout = mismatch.length && !res.labelUnknown && !p.ocr
       ? `<div class="callout">알레르기 표시에는 없지만 원재료에 <b>${esc(mmWords.join(", "))}</b>${iga(mmWords[mmWords.length - 1])} 들어 있어요. 표시만 보면 놓칠 수 있는 제품이에요.</div>` : "";
     const ocrNote = p.ocr
-      ? `<div class="callout">사진 판독(시험판) 결과예요. 글자를 잘못 읽으면 판정도 틀릴 수 있어요. 아래 글자를 포장지와 비교해 주세요.</div>` : "";
+      ? `<div class="callout">사진 판독(시험판) 결과예요. 글자를 잘못 읽으면 판정도 틀릴 수 있어요. 아래 글자를 포장지와 비교해 주세요.</div>`
+      : p.ended
+        ? `<div class="callout">이 바코드는 공공데이터에 <b>생산 종료(또는 폐업)</b>로 등록된 제품이에요${/^\d{8}$/.test(p.ended) ? ` (${p.ended.slice(0, 4)}.${p.ended.slice(4, 6)}.${p.ended.slice(6)})` : ""}. 지금 포장지와 원재료가 다를 수 있어요.</div>` : "";
 
     const cta = res.status === "확인 필요" && !p.ocr
       ? `<div class="card cta"><b>포장지로 직접 확인해 보세요</b>
@@ -634,12 +754,14 @@
     const source = p.ocr
       ? "출처: 직접 찍은 포장지 사진을 이 기기에서 글자 판독(OCR)한 결과 · " +
         (cloud.enabled ? "‘기록에 저장’을 누르면 사진도 내 계정에만 저장돼요" : "사진은 서버로 보내지 않아요")
-      : `출처: ${META.source || ""} · 품목제조보고번호 ${p.id} · ${META.collected || ""} 수집`;
+      : p.fromTable
+        ? `출처: ${p.srcText} · 바코드 ${p.barcode}${p.id ? ` · 품목제조보고번호 ${p.id}` : ""}`
+        : `출처: ${META.source || ""} · 품목제조보고번호 ${p.id} · ${META.collected || ""} 수집`;
 
     $("#result-body").innerHTML = `
       <section class="card prod">
         ${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.n)} 제품 사진" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph'}))">` : '<span class="ph"></span>'}
-        <div><h1>${esc(p.n)}</h1><div class="sub">${p.ocr ? esc(p.k) : `${esc(maker)} · ${esc(p.k)}`}</div><div class="sub" style="font-size:12px;color:var(--muted)">${esc(currentHow)}${p.ocr ? "" : " · HACCP 데이터"}</div></div>
+        <div><h1>${esc(p.n)}</h1>${p.sizeName ? `<div class="sub">${esc(p.sizeName)}</div>` : ""}<div class="sub">${p.ocr ? esc(p.k) : `${esc(maker)}${p.k ? ` · ${esc(p.k)}` : ""}`}</div><div class="sub" style="font-size:12px;color:var(--muted)">${esc(currentHow)}${p.ocr ? "" : p.fromTable ? " · 공공데이터" : " · HACCP 데이터"}</div></div>
       </section>
       <section class="verdict ${VCLASS[res.status]}"><div class="head">${ICON[res.status]}<span>${esc(res.status)}</span></div><p>${msg}</p></section>
       ${rows ? `<section class="card rows">${rows}</section>` : ""}
