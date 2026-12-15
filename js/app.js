@@ -700,6 +700,13 @@
   function openSearch() { show("screen-search"); setTimeout(() => $("#search-input").focus(), 50); runSearch(); }
   $("#btn-open-search").addEventListener("click", openSearch);
   $("#btn-search-2").addEventListener("click", openSearch);
+  // 바코드 번호로 찾기: 바코드 탭으로 바꾸고 번호 입력칸에 바로 입력
+  $("#btn-barcode-search").addEventListener("click", () => {
+    setMode("barcode");
+    const inp = $("#barcode-input");
+    inp.focus();
+    inp.scrollIntoView({ block: "center" });
+  });
 
   const BADGE = { "위험": "b-danger", "확인 필요": "b-warn", "표시상 해당 없음": "b-none" };
   let searchTimer;
@@ -829,7 +836,7 @@
         <div class="sec-label">알레르기 표시${p.ocr ? " (읽은 글자 중 해당 문장)" : ""}</div>
         <p class="raw" style="white-space:pre-line">${esc(p.a || (p.ocr ? "찾지 못함" : "정보 없음"))}</p>
         <p class="source">${esc(source)}</p>
-        ${p.ocr || noRaw ? "" : '<button type="button" class="link-btn" id="btn-wrong-info">포장지와 정보가 달라요 · 수정 요청</button>'}
+        ${p.ocr || noRaw ? "" : '<button type="button" class="info-link" id="btn-wrong-info">포장지와 정보가 달라요 · 수정 요청</button>'}
       </section>
       <p class="fine">‘표시상 해당 없음’은 안전하다는 뜻이 아니에요. 제조시설 혼입이나 표시 변경이 있을 수 있으니 최종 확인은 포장지로 해주세요.</p>`;
     const c = $("#btn-cta-photo");

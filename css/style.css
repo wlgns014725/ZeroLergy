@@ -214,4 +214,8 @@ mark.weak{background:var(--warn-bg);color:var(--warn-ink)}
 .nf-actions .btn{flex:none;width:100%}
 .card.cta.req{margin-top:0}
 .b-ok{background:#E3F4EC;color:var(--green)}
-.link-btn{display:block;margin:10px auto 0;border:none;background:none;color:var(--muted);font:13px inherit;font-family:inherit;text-decoration:underline;cursor:pointer;padding:6px}
+.info-link{display:block;margin:10px auto 0;border:none;background:none;color:var(--muted);font:13px inherit;font-family:inherit;text-decoration:underline;cursor:pointer;padding:6px}
+.ctrl-btn.spacer{visibility:hidden}
+.search-row{display:flex;gap:10px;margin-top:-4px}
+.search-pill{flex:1;height:46px;border-radius:14px;border:1px solid #DCE3DF;background:#F4F7F5;color:var(--ink);font:600 14px inherit;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.search-pill:active{background:#E6ECE9}
