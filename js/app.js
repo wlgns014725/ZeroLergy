@@ -349,6 +349,7 @@
     $("#hint").textContent = m === "photo" ? "제품 앞면이나 원재료 표시면을 틀 안에 맞춰 찍어주세요"
                                           : "바코드를 틀 안에 맞추면 자동으로 인식해요";
     $("#barcode-form").hidden = m !== "barcode";
+    $("#name-form").hidden = m !== "photo";
     $("#btn-shutter").setAttribute("aria-label", m === "photo" ? "제품 촬영" : "바코드 스캔");
   }
   $("#mode-photo").addEventListener("click", () => setMode("photo"));
@@ -699,13 +700,12 @@
   // ---------- 검색 ----------
   function openSearch() { show("screen-search"); setTimeout(() => $("#search-input").focus(), 50); runSearch(); }
   $("#btn-open-search").addEventListener("click", openSearch);
-  $("#btn-search-2").addEventListener("click", openSearch);
-  // 바코드 번호로 찾기: 바코드 탭으로 바꾸고 번호 입력칸에 바로 입력
-  $("#btn-barcode-search").addEventListener("click", () => {
-    setMode("barcode");
-    const inp = $("#barcode-input");
-    inp.focus();
-    inp.scrollIntoView({ block: "center" });
+  // 제품 탭의 이름 입력칸: 입력한 이름으로 검색 화면을 열어요
+  $("#name-form").addEventListener("submit", e => {
+    e.preventDefault();
+    $("#search-input").value = $("#name-input").value.trim();
+    $("#name-input").blur();
+    openSearch();
   });
 
   const BADGE = { "위험": "b-danger", "확인 필요": "b-warn", "표시상 해당 없음": "b-none" };
