@@ -18,10 +18,14 @@
   const store = {
     get allergies() { try { return JSON.parse(localStorage.getItem("zl_allergies")) || []; } catch { return []; } },
     set allergies(v) { localStorage.setItem("zl_allergies", JSON.stringify(v)); },
-    addHistory(id) {
-      const h = JSON.parse(localStorage.getItem("zl_history") || "[]").filter(x => x.id !== id);
-      h.unshift({ id, at: new Date().toISOString() });
-      localStorage.setItem("zl_history", JSON.stringify(h.slice(0, 100)));
+    // 이 기기 기록: 같은 제품은 최신 1개만. e = { id, n, m, barcode, status, ocr }
+    get history() { try { return JSON.parse(localStorage.getItem("zl_history")) || []; } catch { return []; } },
+    set history(v) { localStorage.setItem("zl_history", JSON.stringify(v.slice(0, 100))); },
+    addHistory(e) {
+      const key = x => x.ocr ? "" : (x.barcode || x.id);
+      const h = this.history.filter(x => !key(e) || key(x) !== key(e));
+      h.unshift({ ...e, at: new Date().toISOString() });
+      this.history = h;
     }
   };
 
@@ -862,6 +866,10 @@
       </section>
       ${recallHtml(recallsFor(p))}
       <section class="verdict ${VCLASS[res.status]}"><div class="head">${ICON[res.status]}<span>${esc(res.status)}</span></div><p>${msg}</p></section>
+      <button type="button" class="share-kakao" id="btn-share-kakao">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path fill="#000" d="M12 3C6.5 3 2 6.6 2 11c0 2.8 1.9 5.3 4.7 6.7l-1 3.6c-.1.3.3.6.6.4l4.3-2.8c.5.1.9.1 1.4.1 5.5 0 10-3.6 10-8S17.5 3 12 3z"/></svg>
+        카카오톡으로 공유
+      </button>
       ${rows ? `<section class="card rows">${rows}</section>` : ""}
       ${ocrNote}${callout}${reqCta}${cta}
       <section class="card">
@@ -875,6 +883,7 @@
       <p class="fine">‘표시상 해당 없음’은 안전하다는 뜻이 아니에요. 제조시설 혼입이나 표시 변경이 있을 수 있으니 최종 확인은 포장지로 해주세요.</p>`;
     const c = $("#btn-cta-photo");
     if (c) c.addEventListener("click", () => { goHome(); setMode("photo"); });
+    $("#btn-share-kakao").addEventListener("click", shareCurrent);
     const fromProduct = kind => openRequest({ barcode: p.barcode || "", name: p.n, company: makerName(p.m),
       report: /^\d{6,20}$/.test(p.id || "") ? p.id : "", kind });
     const r1 = $("#btn-cta-request"), r2 = $("#btn-wrong-info");
@@ -1000,7 +1009,9 @@
   $("#btn-save").addEventListener("click", async () => {
     if (!current) return;
     const sel = store.allergies;
-    store.addHistory(current.id);
+    const savedStatus = analyze(current.a, current.r, sel).status;
+    store.addHistory({ id: current.id, n: current.n, m: current.ocr ? "" : makerName(current.m),
+      barcode: current.barcode || "", status: savedStatus, ocr: !!current.ocr });
     if (!cloud.enabled) return toast("기록에 저장했어요 (이 기기)");
     const saved = current, btn = $("#btn-save");
     btn.disabled = true;
@@ -1014,8 +1025,9 @@
       const ok = await cloudSafe(() => cloud.addHistory({
         product_id: saved.id,
         product_name: saved.n,
-        status: analyze(saved.a, saved.r, sel).status,
+        status: savedStatus,
         allergies: sel,
+        barcode: saved.barcode || null,
         scanned_via: currentHow,
         ocr_text: saved.ocr ? saved.r : null,
         photo_path: photoPath
@@ -1062,7 +1074,8 @@
       const ok = document.execCommand("copy"); ta.remove(); return ok;
     }
   }
-  $("#btn-share").addEventListener("click", async () => {
+  $("#btn-share").addEventListener("click", shareCurrent);
+  async function shareCurrent() {
     if (!current) return;
     const text = shareText(current), url = shareLink(current);
     // 1) 카카오톡 공유 (JavaScript 키가 있을 때)
@@ -1084,7 +1097,108 @@
     }
     // 3) 링크 복사
     toast(await copyText(`${text}\n${url}`) ? "공유할 내용을 복사했어요. 카카오톡에 붙여넣어 보내세요" : "공유하지 못했어요");
+  }
+
+  // ---------- 내 기록 ----------
+  // '기록에 저장'을 누른 것만 보여요. 회원·임시 계정은 서버 기록, 서버 연결이 안 되면 이 기기 기록.
+  let histItems = [], histFromCloud = false;
+  const fmtTime = d => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  function dayLabel(d) {
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    const x = new Date(d); x.setHours(0, 0, 0, 0);
+    const diff = Math.round((t - x) / 86400000);
+    return diff === 0 ? "오늘" : diff === 1 ? "어제" : `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
+  }
+  async function openHistory() {
+    show("screen-history");
+    $("#hist-summary").textContent = "불러오는 중이에요…";
+    $("#hist-list").innerHTML = "";
+    histFromCloud = false;
+    let rows = null;
+    if (cloud.enabled) {
+      try { rows = await cloud.listHistory(100); histFromCloud = true; }
+      catch (e) { console.warn("[ZeroLergy] 기록 불러오기 실패", e); toast("서버 기록을 불러오지 못해 이 기기 기록을 보여드려요"); }
+    }
+    histItems = histFromCloud
+      ? rows.map(r => ({ cloudId: r.id, id: r.product_id, n: r.product_name, status: r.status, barcode: r.barcode || "",
+          ocr: !!r.ocr_text || r.product_id === "사진 판독", ocrText: r.ocr_text, photo: r.photo_path, at: r.created_at }))
+      : store.history.map(h => ({ ...h, n: h.n || (PRODUCTS.find(p => p.id === h.id) || {}).n || h.id }));
+    renderHistory();
+  }
+  function renderHistory() {
+    const list = $("#hist-list");
+    $("#btn-hist-clear").hidden = !histItems.length;
+    if (!histItems.length) {
+      $("#hist-summary").textContent = "";
+      list.innerHTML = `<div class="hist-empty"><b>저장한 기록이 없어요</b>
+        <span>제품 결과 화면에서 ‘기록에 저장’을 누르면<br>여기에서 다시 볼 수 있어요.</span></div>`;
+      return;
+    }
+    const sel = store.allergies;
+    $("#hist-summary").textContent = `${histItems.length}개 · 지금 내 알레르기 기준으로 다시 판정해서 보여드려요`;
+    let lastDay = "";
+    list.innerHTML = histItems.map((h, i) => {
+      const d = new Date(h.at), day = dayLabel(d);
+      const head = day !== lastDay ? `<div class="hist-day">${esc(day)}</div>` : "";
+      lastDay = day;
+      const prod = !h.ocr && PRODUCTS.find(p => p.id === h.id);
+      const now = prod ? analyze(prod.a, prod.r, sel).status : null;
+      const st = now || h.status;
+      const changed = now && h.status && now !== h.status ? ` · 저장 당시 <b>${esc(h.status)}</b>` : "";
+      const maker = prod ? makerName(prod.m) : h.m || "";
+      const sub = h.ocr ? "사진 판독" : maker;
+      return `${head}<div class="hist-row">
+        <button class="item" data-h="${i}">
+          ${prod && prod.img ? `<img class="thumb" src="${esc(prod.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="thumb"></span>'}
+          <span class="item-txt"><span class="item-name">${esc(h.n)}</span>
+            <span class="item-sub">${esc(fmtTime(d))}${sub ? ` · ${esc(sub)}` : ""}${changed}</span></span>
+          ${st ? `<span class="badge ${BADGE[st] || ""}">${esc(st)}</span>` : ""}
+        </button>
+        <button class="hist-del" data-del="${i}" aria-label="${esc(h.n)} 기록 삭제">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button></div>`;
+    }).join("");
+  }
+  async function openHistoryItem(h) {
+    if (h.ocr) {
+      if (!h.ocrText) return toast("사진 판독 기록은 이 기기에서 다시 열 수 없어요");
+      const { a, r } = splitLabel(h.ocrText);
+      let img = "";
+      if (h.photo) { try { img = await cloud.photoUrl(h.photo); } catch { /* 사진 없이 열기 */ } }
+      return openResult({ id: "사진 판독", n: "사진으로 읽은 제품", m: "", k: "포장지 사진", a, r, img, ocr: true }, "내 기록");
+    }
+    const prod = PRODUCTS.find(p => p.id === h.id);
+    if (prod) return openResult(h.barcode ? { ...prod, barcode: h.barcode } : prod, "내 기록");
+    if (h.barcode) return lookupBarcode(h.barcode);
+    $("#search-input").value = h.n || "";
+    openSearch();
+    toast("제품 이름으로 다시 찾아봤어요");
+  }
+  async function deleteHistory(idx) {
+    const items = idx == null ? histItems : [histItems[idx]];
+    if (!items.length) return;
+    if (idx == null && !confirm(`기록 ${items.length}개를 모두 지울까요? 되돌릴 수 없어요.`)) return;
+    try {
+      if (histFromCloud) await cloud.deleteHistory(items.map(h => h.cloudId), items.map(h => h.photo));
+      const gone = new Set(items);
+      if (!histFromCloud) store.history = store.history.filter(x => !items.some(h => h.at === x.at && h.id === x.id));
+      histItems = histItems.filter(h => !gone.has(h));
+      renderHistory();
+      toast(items.length > 1 ? "기록을 모두 지웠어요" : "기록을 지웠어요");
+    } catch (e) {
+      console.warn("[ZeroLergy] 기록 삭제 실패", e);
+      toast(cloud.friendlyError(e));
+    }
+  }
+  $("#btn-open-history").addEventListener("click", openHistory);
+  $("#acc-history").addEventListener("click", () => { $("#sheet-login").hidden = true; openHistory(); });
+  $("#hist-list").addEventListener("click", e => {
+    const del = e.target.closest("[data-del]");
+    if (del) return deleteHistory(+del.dataset.del);
+    const b = e.target.closest("[data-h]");
+    if (b) openHistoryItem(histItems[+b.dataset.h]);
   });
+  $("#btn-hist-clear").addEventListener("click", () => deleteHistory(null));
 
   // 공유받은 링크로 열었을 때: ?p=품목제조보고번호 또는 ?bc=바코드
   function openSharedLink() {

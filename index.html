@@ -7,7 +7,7 @@
 <title>ZeroLergy</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261216f">
+<link rel="stylesheet" href="css/style.css?v=20261216h">
 </head>
 <body>
 <div id="app">
@@ -16,9 +16,14 @@
   <section id="screen-home" class="screen home active" aria-label="스캐너">
     <video id="camera" class="camera" autoplay playsinline muted></video>
     <header class="home-top">
-      <button class="icon-btn glass" id="btn-open-search" aria-label="상품 검색">
-        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
-      </button>
+      <div class="top-left">
+        <button class="icon-btn glass" id="btn-open-search" aria-label="상품 검색">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+        </button>
+        <button class="icon-btn glass" id="btn-open-history" aria-label="내 기록">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+      </div>
       <div class="brand"><span class="brand-mark">ZL</span><span class="brand-name">ZeroLergy</span></div>
       <button class="login-btn" id="btn-login">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
@@ -84,6 +89,19 @@
     </header>
     <p id="search-summary" class="search-summary"></p>
     <ul id="search-list" class="search-list"></ul>
+  </section>
+
+  <!-- 2-1. 내 기록 -->
+  <section id="screen-history" class="screen light" aria-label="내 기록">
+    <header class="bar">
+      <button class="icon-btn" data-back aria-label="뒤로">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <span class="bar-title">내 기록</span>
+      <button class="link-btn hist-clear" id="btn-hist-clear">전체 삭제</button>
+    </header>
+    <p id="hist-summary" class="search-summary"></p>
+    <div id="hist-list" class="hist-list"></div>
   </section>
 
   <!-- 3. 결과 -->
@@ -300,6 +318,7 @@
             <button type="submit" class="btn primary">저장</button>
           </form>
           <p id="nick-msg" class="auth-msg" role="alert"></p>
+          <div class="acc-row"><span>내 기록</span><button type="button" class="link-btn" id="acc-history">보기</button></div>
           <div class="acc-row"><span>내 알레르기</span><button type="button" class="link-btn" id="acc-edit-allergy">편집</button></div>
           <div id="acc-chips" class="chips"></div>
         </div>
@@ -346,11 +365,11 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
-<script src="js/config.js?v=20261216f"></script>
-<script src="js/cloud.js?v=20261216f"></script>
+<script src="js/config.js?v=20261216h"></script>
+<script src="js/cloud.js?v=20261216h"></script>
 <script src="data/rules.js"></script>
 <script src="data/products.js"></script>
 <script src="js/engine.js"></script>
-<script src="js/app.js?v=20261216f"></script>
+<script src="js/app.js?v=20261216h"></script>
 </body>
 </html>

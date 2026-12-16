@@ -57,10 +57,26 @@
     if (error) throw error;
   };
 
+  // barcode 칸이 아직 없는 DB에서도 저장되도록, 그 칸 오류면 barcode 없이 다시 저장한다
+  const missingBarcodeCol = e => e && /barcode/i.test(e.message || "") && /column|schema/i.test(e.message || "");
   cloud.addHistory = async function (row) {
     if (!cloud.enabled) return;
-    const { error } = await client.from("scan_history").insert(row);
+    let { error } = await client.from("scan_history").insert(row);
+    if (error && "barcode" in row && missingBarcodeCol(error)) {
+      const { barcode, ...rest } = row;
+      ({ error } = await client.from("scan_history").insert(rest));
+    }
     if (error) throw error;
+  };
+
+  // 기록 지우기. 지운 행이 없으면(삭제 권한 정책이 없을 때) 오류로 알린다.
+  cloud.deleteHistory = async function (ids, photoPaths = []) {
+    if (!cloud.enabled) return;
+    const { data, error } = await client.from("scan_history").delete().in("id", ids).select("id");
+    if (error) throw error;
+    if (!data || !data.length) throw new Error("history delete not allowed");
+    const paths = photoPaths.filter(Boolean);
+    if (paths.length) await client.storage.from("scan-photos").remove(paths).catch(() => {});
   };
 
   // 사진(data URL 또는 Blob)을 내 폴더에 올리고 보관함 안의 위치를 돌려준다.
@@ -85,9 +101,10 @@
 
   cloud.listHistory = async function (limit = 100) {
     if (!cloud.enabled) return null;
-    const { data, error } = await client.from("scan_history")
-      .select("id, product_id, product_name, status, allergies, scanned_via, ocr_text, photo_path, created_at")
-      .order("created_at", { ascending: false }).limit(limit);
+    const cols = "id, product_id, product_name, status, allergies, scanned_via, ocr_text, photo_path, created_at";
+    const q = c => client.from("scan_history").select(c).order("created_at", { ascending: false }).limit(limit);
+    let { data, error } = await q(cols + ", barcode");
+    if (error && missingBarcodeCol(error)) ({ data, error } = await q(cols));
     if (error) throw error;
     return data;
   };
@@ -212,6 +229,7 @@
   const redirectUrl = () => location.origin + location.pathname;
   const friendly = e => {
     const m = String(e && (e.message || e)).toLowerCase();
+    if (m.includes("history delete not allowed")) return "기록을 지울 권한이 아직 없어요. (관리자: 삭제 정책 SQL 필요)";
     if (m.includes("provider is not enabled")) return "카카오 로그인은 준비 중이에요. 지금은 이메일로 가입해 주세요.";
     if (m.includes("already") && (m.includes("registered") || m.includes("exists") || m.includes("use"))) return "이미 가입된 이메일이에요. 로그인해 주세요.";
     if (m.includes("invalid login credentials")) return "이메일 또는 비밀번호가 맞지 않아요.";
