@@ -7,7 +7,7 @@
 <title>ZeroLergy</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261216b">
+<link rel="stylesheet" href="css/style.css?v=20261216d">
 </head>
 <body>
 <div id="app">
@@ -287,7 +287,17 @@
       <!-- 회원 -->
       <div id="account-box" class="auth" hidden>
         <div class="account-card">
-          <div><b id="acc-nick">회원</b><small id="acc-email"></small></div>
+          <div class="acc-row acc-nick-row">
+            <div><b id="acc-nick">회원</b><small id="acc-email"></small></div>
+            <button type="button" class="link-btn" id="acc-edit-nick">닉네임 변경</button>
+          </div>
+          <form id="nick-form" class="nick-form" hidden novalidate>
+            <label for="nick-input" class="sr-only">새 닉네임</label>
+            <input id="nick-input" type="text" maxlength="20" autocomplete="nickname" enterkeyhint="done" placeholder="앱에서 부를 이름">
+            <button type="button" class="btn ghost" id="nick-cancel">취소</button>
+            <button type="submit" class="btn primary">저장</button>
+          </form>
+          <p id="nick-msg" class="auth-msg" role="alert"></p>
           <div class="acc-row"><span>내 알레르기</span><button type="button" class="link-btn" id="acc-edit-allergy">편집</button></div>
           <div id="acc-chips" class="chips"></div>
         </div>
@@ -335,10 +345,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 <script src="js/config.js"></script>
-<script src="js/cloud.js?v=20261216b"></script>
+<script src="js/cloud.js?v=20261216d"></script>
 <script src="data/rules.js"></script>
 <script src="data/products.js"></script>
 <script src="js/engine.js"></script>
-<script src="js/app.js?v=20261216b"></script>
+<script src="js/app.js?v=20261216d"></script>
 </body>
 </html>

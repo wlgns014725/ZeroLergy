@@ -138,6 +138,14 @@
     if (error) throw error;
   };
 
+  // 닉네임만 바꾼다 (다른 프로필 항목·동의 기록은 그대로)
+  cloud.updateNickname = async function (nickname) {
+    if (!cloud.enabled || !cloud.userId) throw new Error("로그인 상태가 아니에요");
+    const { error } = await client.from("profiles")
+      .update({ nickname, updated_at: new Date().toISOString() }).eq("user_id", cloud.userId);
+    if (error) throw error;
+  };
+
   // ---------- 회원가입 / 로그인 ----------
   // 처음에는 익명(임시) 계정으로 쓰다가, 회원가입하면 같은 계정에 이메일·비밀번호를 붙인다.
   // 그래서 회원가입해도 user_id 가 그대로라 알레르기 설정·기록·사진이 모두 이어진다.
@@ -157,8 +165,21 @@
   // 임시 계정이면 카카오를 '연결'해서 같은 계정(user_id)을 유지하고,
   // 그 카카오 계정이 이미 다른 회원 것이면 돌아온 뒤 그 회원으로 '로그인'한다.
   const KAKAO_TRY = "zl_kakao_try";
+  // 서버(Supabase)에서 카카오 로그인이 켜져 있는지 확인한다.
+  // 꺼져 있는데 이동하면 카카오 화면 대신 영문 오류 페이지가 떠서, 이동하기 전에 막는다.
+  let kakaoReady = null;
+  async function kakaoEnabled() {
+    if (kakaoReady !== null) return kakaoReady;
+    try {
+      const r = await fetch(cfg.url + "/auth/v1/settings", { headers: { apikey: cfg.anonKey } });
+      const j = await r.json();
+      kakaoReady = !!(j && j.external && j.external.kakao);
+    } catch { return true; }   // 확인을 못 하면 일단 이동해 본다
+    return kakaoReady;
+  }
   cloud.kakao = async function () {
     if (!cloud.enabled) throw new Error("서버에 연결되지 않았어요");
+    if (!(await kakaoEnabled())) throw new Error("kakao provider is not enabled");
     const options = { redirectTo: redirectUrl() };
     if (cloud._user && cloud._user.is_anonymous && client.auth.linkIdentity) {
       sessionStorage.setItem(KAKAO_TRY, "link");
@@ -191,6 +212,7 @@
   const redirectUrl = () => location.origin + location.pathname;
   const friendly = e => {
     const m = String(e && (e.message || e)).toLowerCase();
+    if (m.includes("provider is not enabled")) return "카카오 로그인은 준비 중이에요. 지금은 이메일로 가입해 주세요.";
     if (m.includes("already") && (m.includes("registered") || m.includes("exists") || m.includes("use"))) return "이미 가입된 이메일이에요. 로그인해 주세요.";
     if (m.includes("invalid login credentials")) return "이메일 또는 비밀번호가 맞지 않아요.";
     if (m.includes("email not confirmed")) return "아직 이메일 확인이 안 됐어요. 메일함의 확인 링크를 눌러주세요.";

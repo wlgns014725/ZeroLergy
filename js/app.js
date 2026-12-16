@@ -78,14 +78,17 @@
     if (completing) {
       $("#signup-extra").hidden = false;
       $("#auth-submit").textContent = "가입 완료";
-      $("#auth-note").textContent = "";
       if (!$("#su-nick").value && cloud.kakaoName) $("#su-nick").value = cloud.kakaoName.slice(0, 20);
+      $("#auth-note").textContent = cloud.kakaoName ? "닉네임은 카카오에서 불러왔어요. 원하는 이름으로 바꿔도 돼요. 나중에 '내 계정'에서도 바꿀 수 있어요." : "";
     } else if (!member) {
       setAuthMode(authMode);
     }
     $("#withdraw-form").hidden = true;
     $("#pw-form").hidden = !(member && cloud.needsPassword && cloud.needsPassword());
     $("#account-box").hidden = !member || completing;
+    $("#nick-form").hidden = true;
+    $("#acc-edit-nick").hidden = false;
+    $("#nick-msg").textContent = "";
     if (member) {
       $("#acc-nick").textContent = profile && profile.nickname ? `${profile.nickname}님` : "회원";
       $("#acc-email").textContent = cloud.email || (cloud.viaKakao ? "카카오 계정으로 로그인" : "");
@@ -136,6 +139,37 @@
     catch (err) { console.warn("[ZeroLergy] 카카오 로그인 실패", err); authMsg(cloud.friendlyError(err)); }
   });
   function authMsg(t, ok) { const m = $("#auth-msg"); m.textContent = t; m.classList.toggle("ok", !!ok); }
+  // 내 계정 > 닉네임 변경
+  $("#acc-edit-nick").addEventListener("click", () => {
+    $("#nick-input").value = profile && profile.nickname ? profile.nickname : "";
+    $("#nick-form").hidden = false;
+    $("#acc-edit-nick").hidden = true;
+    $("#nick-msg").textContent = "";
+    $("#nick-input").focus();
+    $("#nick-input").select();
+  });
+  $("#nick-cancel").addEventListener("click", () => {
+    $("#nick-form").hidden = true;
+    $("#acc-edit-nick").hidden = false;
+    $("#nick-msg").textContent = "";
+  });
+  $("#nick-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const nickname = $("#nick-input").value.trim();
+    const msg = $("#nick-msg");
+    msg.classList.remove("ok");
+    if (!nickname) { msg.textContent = "닉네임을 입력해 주세요."; return; }
+    const btn = $("#nick-form button[type=submit]"); btn.disabled = true;
+    try {
+      await cloud.updateNickname(nickname);
+      profile = { ...(profile || {}), nickname };
+      renderAccount();
+      toast("닉네임을 바꿨어요");
+    } catch (err) {
+      console.warn("[ZeroLergy] 닉네임 변경 실패", err);
+      msg.textContent = cloud.friendlyError(err);
+    } finally { btn.disabled = false; }
+  });
   $("#tab-signup").addEventListener("click", () => setAuthMode("signup"));
   $("#tab-signin").addEventListener("click", () => setAuthMode("signin"));
 

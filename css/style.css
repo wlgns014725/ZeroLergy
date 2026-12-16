@@ -170,6 +170,13 @@ mark.weak{background:var(--warn-bg);color:var(--warn-ink)}
 .account-card b{font-size:16px;display:block}
 .account-card small{font-size:12px;color:var(--muted)}
 .acc-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--ink-2)}
+.acc-nick-row{align-items:flex-start}
+.acc-nick-row .link-btn{flex-shrink:0;padding-top:2px}
+.nick-form{display:flex;gap:6px;align-items:center}
+.nick-form[hidden]{display:none}
+.nick-form input{flex:1;min-width:0;height:44px;border:1px solid #C9D3CE;border-radius:12px;padding:0 12px;font-size:16px;font-family:inherit;color:var(--ink);background:#fff}
+.nick-form .btn{flex:0 0 auto;height:44px;padding:0 14px;font-size:14px}
+#nick-msg:empty{display:none}
 .withdraw-btn{align-self:center;margin-top:14px;border:none;background:none;color:var(--muted);font-size:13px;text-decoration:underline;cursor:pointer;padding:6px}
 .withdraw-warn{font-size:13px;line-height:1.6}
 .btn.danger{border:none;background:var(--danger);color:#fff}
