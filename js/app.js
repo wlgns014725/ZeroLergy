@@ -1026,10 +1026,83 @@
     }
   });
 
+  // ---------- 결과 공유 (카카오톡) ----------
+  // 받은 사람은 링크를 열면 같은 제품의 결과를 '자기 알레르기' 기준으로 다시 봐요.
+  const KAKAO_KEY = window.ZL_KAKAO_JS_KEY || "";
+  if (KAKAO_KEY) {
+    const s = document.createElement("script");
+    s.src = "https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js";
+    s.crossOrigin = "anonymous";
+    s.onload = () => { try { if (!Kakao.isInitialized()) Kakao.init(KAKAO_KEY); } catch (e) { console.warn("[ZeroLergy] 카카오 SDK 준비 실패", e); } };
+    document.head.appendChild(s);
+  }
+  const siteUrl = () => location.origin + location.pathname;
+  function shareLink(p) {
+    if (p.ocr) return siteUrl();   // 사진 판독 결과는 링크로 다시 열 수 없어요
+    if (p.barcode) return `${siteUrl()}?bc=${encodeURIComponent(p.barcode)}`;
+    if (p.id && PRODUCTS.some(x => x.id === p.id)) return `${siteUrl()}?p=${encodeURIComponent(p.id)}`;
+    return siteUrl();
+  }
+  function shareText(p) {
+    const sel = store.allergies;
+    const res = analyze(p.a, p.r, sel);
+    const danger = Object.keys(res.perAllergen).filter(k => res.perAllergen[k].status === "위험");
+    const maker = p.ocr ? "" : makerName(p.m);
+    let line;
+    if (!sel.length) line = "알레르기를 설정하지 않고 본 결과예요.";
+    else if (res.status === "위험") line = `내 알레르기 중 ${danger.join(", ")} 발견 → 위험`;
+    else line = `내 알레르기(${sel.join(", ")}) 기준 → ${res.status}`;
+    return `[ZeroLergy] ${p.n}${maker ? ` (${maker})` : ""}\n${line}\n※ 표시 정보 기준이에요. 최종 확인은 포장지로 해주세요.`;
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; }
+    catch {
+      const ta = Object.assign(document.createElement("textarea"), { value: t });
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy"); ta.remove(); return ok;
+    }
+  }
+  $("#btn-share").addEventListener("click", async () => {
+    if (!current) return;
+    const text = shareText(current), url = shareLink(current);
+    // 1) 카카오톡 공유 (JavaScript 키가 있을 때)
+    if (KAKAO_KEY && window.Kakao && Kakao.isInitialized && Kakao.isInitialized()) {
+      try {
+        Kakao.Share.sendDefault({
+          objectType: "text",
+          text: text.slice(0, 200),
+          link: { mobileWebUrl: url, webUrl: url },
+          buttonTitle: "내 알레르기로 확인하기"
+        });
+        return;
+      } catch (e) { console.warn("[ZeroLergy] 카카오톡 공유 실패", e); }
+    }
+    // 2) 휴대폰 기본 공유 창 (카카오톡·문자 등을 고를 수 있어요)
+    if (navigator.share) {
+      try { await navigator.share({ title: "ZeroLergy 결과", text, url }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    // 3) 링크 복사
+    toast(await copyText(`${text}\n${url}`) ? "공유할 내용을 복사했어요. 카카오톡에 붙여넣어 보내세요" : "공유하지 못했어요");
+  });
+
+  // 공유받은 링크로 열었을 때: ?p=품목제조보고번호 또는 ?bc=바코드
+  function openSharedLink() {
+    const q = new URLSearchParams(location.search);
+    const pid = q.get("p"), bc = q.get("bc");
+    if (!pid && !bc) return;
+    history.replaceState(null, "", siteUrl());
+    if (bc) return lookupBarcode(bc);
+    const prod = PRODUCTS.find(x => x.id === pid);
+    if (prod) openResult(prod, "공유받은 링크");
+    else toast("공유받은 제품을 찾지 못했어요");
+  }
+
   // ---------- 시작 ----------
   renderMyChips();
   setMode("photo");
   startCamera();
+  openSharedLink();
   startSync().then(() => {
     // 카카오로 처음 로그인했으면 가입 마무리 창(닉네임·알레르기·동의)을 띄움
     if (needsCompletion()) {
